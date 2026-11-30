@@ -344,7 +344,7 @@ if mode=="list":
             if (ib.get("streamSettings") or {}).get("security")=="reality":
                 print(p["uuid"]+"\t"+ib.get("tag","")+"\t"+p["name"]+"\t"+str(ib.get("port","")))
 else:
-    pu,tag,dom,port=sys.argv[2:6]
+    pu,tag,dom,target=sys.argv[2:6]
     for p in j:
         if p["uuid"]!=pu: continue
         cfg=p["config"]
@@ -352,11 +352,11 @@ else:
             if ib.get("tag")==tag:
                 rs=ib["streamSettings"].setdefault("realitySettings",{})
                 key="dest" if "dest" in rs and "target" not in rs else "target"
-                rs[key]="127.0.0.1:"+port; rs["serverNames"]=[dom]; rs["xver"]=0
+                rs[key]=target; rs["serverNames"]=[dom]; rs["xver"]=0
         print(json.dumps({"uuid":pu,"config":cfg},ensure_ascii=False))
 '
 
-reality_apply() { # домен, порт — прописать selfsteal в inbound Reality через API
+reality_apply() { # SNI, target (127.0.0.1:порт для selfsteal или домен:443) — прописать в inbound Reality через API
   api_ready || return $?
   api GET /api/config-profiles || { fail "Не получил профили"; cause "$(api_msg)"; return 1; }
   local lines n pick pu tag pn pp body
@@ -366,12 +366,12 @@ reality_apply() { # домен, порт — прописать selfsteal в inb
   section "INBOUND REALITY"
   local i=0; while IFS=$'\t' read -r _ tag pn pp; do i=$((i+1)); item $i "$tag" "профиль «$pn», порт $pp"; done <<< "$lines"
   hr; item 0 "Не менять"
-  ask "Куда прописать selfsteal [1]"; read -r pick; pick="${pick:-1}"
+  ask "Куда прописать [1]"; read -r pick; pick="${pick:-1}"
   [[ "$pick" =~ ^[0-9]+$ ]] && (( pick >= 1 && pick <= n )) || { echo "  Не меняю профиль."; return 0; }
   IFS=$'\t' read -r pu tag pn pp <<< "$(sed -n "${pick}p" <<< "$lines")"
   body=$(python3 -c "$RL_PY" set "$pu" "$tag" "$1" "$2" <<< "$API_OUT")
   api PATCH /api/config-profiles "$body" || { fail "Профиль не обновился"; cause "$(api_msg)"; return 1; }
-  green "✔ Inbound «$tag»: target 127.0.0.1:$2, serverNames $1 — панель перезапустит Xray на нодах"
+  green "✔ Inbound «$tag»: target $2, serverNames $1 — панель перезапустит Xray на нодах"
   echo "  В хостах для клиентов SNI тоже должен быть $1."
 }
 
@@ -406,7 +406,7 @@ selfsteal_install() {
 
   step "Настройки Reality"
   if [[ -f "$RW_DIR/.env" ]] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
-    reality_apply "$dom" "$port" || { echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"; reality_snippet "$dom" "$port"; }
+    reality_apply "$dom" "127.0.0.1:$port" || { echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"; reality_snippet "$dom" "$port"; }
   else
     echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"; reality_snippet "$dom" "$port"
   fi

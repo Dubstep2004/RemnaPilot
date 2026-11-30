@@ -135,7 +135,7 @@ R='{"response":{"configProfiles":[{"uuid":"u1","name":"D","config":{"inbounds":[
 o=$(run 'python3 -c "$RL_PY" list <<< '"'$R'")
 out_has "Reality: найден только inbound с reality" $'u1\tr1\tD\t443' "$o"
 check "…ровно один" '[ "$(wc -l <<< "$o")" = 1 ]'
-o=$(run 'python3 -c "$RL_PY" set u1 r1 de.example.com 9443 <<< '"'$R'")
+o=$(run 'python3 -c "$RL_PY" set u1 r1 de.example.com 127.0.0.1:9443 <<< '"'$R'")
 check "Reality: dest → 127.0.0.1:9443, serverNames, xver 0 (старое поле dest сохранено)" 'grep -q "\"dest\": \"127.0.0.1:9443\"" <<< "$o" && grep -q "\"serverNames\": \[\"de.example.com\"\]" <<< "$o" && grep -q "\"xver\": 0" <<< "$o" && ! grep -q "\"target\"" <<< "$o"'
 
 # ── selfsteal, NET_ADMIN, IPv6 ──
@@ -169,7 +169,7 @@ check "…и убран" '[ ! -s "$T/panels.list" ]'
 # ── меню: новые разделы ──
 o=$(run 'for x in "${MENU_SECTIONS[@]}"; do echo "${x%%|*}"; done | tr "\n" " "')
 out_has "разделы по-новому" "Установка Домены Панель Защита Ноды Сервер Прочее" "$o"
-o=$(run 'all_items | sort -n | uniq -d; echo "N=$(all_items | wc -l)"; for n in $(seq 41 52); do all_items | grep -qx $n || echo "MISS $n"; i=$(item_info $n); [ -n "${i%%|*}" ] || echo "NONAME $n"; done')
+o=$(run 'all_items | sort -n | uniq -d; echo "N=$(all_items | wc -l)"; for n in $(seq 41 52); do grep -qx $n < <(all_items) || echo "MISS $n"; i=$(item_info $n); [ -n "${i%%|*}" ] || echo "NONAME $n"; done')
 out_has "51 пункт в полном списке" "N=51" "$o"
 check "без повторов, все новые пункты на месте и с названием" '! grep -qE "^[0-9]+$|MISS|NONAME" <<< "$o"'
 finish
