@@ -302,7 +302,7 @@ menu() {
       for i in "${!MENU_SECTIONS[@]}"; do
         IFS='|' read -r name hint nums <<< "${MENU_SECTIONS[$i]}"
         ids+=("s:$i")
-        item "${#ids[@]}" "${MENU_ICONS[$i]} $(padr "$name" 10)" "$(printf "%2s" "$(sec_count "$nums")")$( [[ "${UI_HINTS:-on}" == off ]] || echo " · $hint")"
+        item "${#ids[@]}" "${MENU_ICONS[$i]} $(padr "$name" 11)" "$(printf "%2s" "$(sec_count "$nums")")$( [[ "${UI_HINTS:-on}" == off ]] || echo " · $hint")"
       done
     fi
     item 0 "Выход"; hr

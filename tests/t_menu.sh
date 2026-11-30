@@ -38,7 +38,7 @@ for L in ru en; do
   check "[$L] папки без ошибок bash" '! grep -qE "line [0-9]+:|command not found|syntax error|unbound variable" <<< "$out"'
   if [ $L = ru ]; then
     out_has "[ru] папки по умолчанию" "ПАПКИ" "$out"
-    out_has "[ru] папка со значком и числом пунктов" "📡 Ноды        10 · профили Xray, Hysteria2" "$out"
+    out_has "[ru] папка со значком и числом пунктов" "📡 Ноды         10 · профили Xray, Hysteria2" "$out"
     out_has "[ru] внутри папки — путь" "Главное меню › Ноды" "$out"
     out_has "[ru] внутри папки — группы" "ПРОТОКОЛЫ" "$out"
     out_has "[ru] нумерация внутри папки с 1" "①  Статус всех нод" "$out"
