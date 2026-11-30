@@ -2302,3 +2302,38 @@ IPv6, BBR, swap	IPv6, BBR, swap
 @НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 39 35	-
 Меню по папкам: на главном экране 7 папок со значками и числом пунктов, внутри — пункты по группам (например, в «Нодах»: состояние, протоколы, блокировки, инструменты). «0» возвращает к папкам	Folder menu: the main screen shows 7 folders with icons and item counts, inside — items in groups (e.g. in "Nodes": status, protocols, blocking, tools). "0" returns to the folders
 Папки — вид меню по умолчанию. Полный список одним экраном остался: Прочее → Оформление → Вид меню. Поиск по слову работает в любом виде	Folders are the default menu view. The full one-screen list is still there: Other → Appearance → Menu view. Word search works in any view
+Ещё не подходят	Not suitable
+за Cloudflare	behind Cloudflare
+Куда прописать [1]	Where to set it [1]
+недоступен из РФ	unavailable from Russia
+⚠ Список недоступных из РФ сайтов не скачался — эту проверку пропускаю.	⚠ The list of sites unavailable from Russia didn't download — skipping this check.
+Проверять нечего.	Nothing to check.
+Подходящих SNI нет.	No suitable SNI.
+✔ Лучший SNI:	✔ Best SNI:
+Запасные:	Backups:
+ГДЕ ПРОВЕРЯТЬ (там, где будет Reality)	WHERE TO CHECK (where Reality will run)
+Проверяю на одном сервере за раз	I check on one server at a time
+Ищу сайты-соседей на	Looking for neighbor sites on
+: подсеть /24, отсев мусора, проверка каждого (1–3 минуты)...	: /24 subnet, junk filtering, checking each one (1–3 minutes)...
+Проверяю доменов:	Checking domains:
+Нет openssl или curl:	No openssl or curl:
+Не узнал внешний IP:	Couldn't get the public IP:
+нет доступа к ifconfig.me	no access to ifconfig.me
+), подсеть	), subnet
+Сайтов с TLS 1.3 + H2 в подсети:	Sites with TLS 1.3 + H2 in the subnet:
+, настоящих после отсева:	, real ones after filtering:
+Настоящих соседей нет — проверю готовый список популярных сайтов.	No real neighbors — I'll check the ready list of popular sites.
+Прописать SNI в inbound Reality? Номер из списка [1], 0 — нет	Set the SNI in the Reality inbound? Number from the list [1], 0 — no
+Хороший SNI: TLS 1.3, H2, X25519, настоящий сертификат, без редиректа на другой домен,	A good SNI: TLS 1.3, H2, X25519, a real certificate, no redirect to another domain,
+доступен из РФ, близко к ноде (в идеале — та же подсеть) и не за Cloudflare.	reachable from Russia, close to the node (ideally the same subnet) and not behind Cloudflare.
+Проверка идёт на той ноде, где будет Reality.	The check runs on the node where Reality will be.
+Найти соседей ноды	Find node neighbors
+настоящие сайты в той же подсети	real sites in the same subnet
+Проверить готовый список	Check the ready list
+популярные сайты для Reality	popular sites for Reality
+Проверить свои домены	Check your own domains
+Подбор SNI: проверка идёт на самой ноде по SSH — там, где будет Reality, а не на сервере панели	SNI picker: the check runs on the node itself over SSH — where Reality will run, not on the panel server
+Подбор SNI: мусор отсеивается — служебные имена, хеши, адреса из IP (nip.io), домены чужих VPN; домен соседа должен указывать в DNS на его IP и иметь настоящий сертификат	SNI picker: junk is filtered out — service names, hashes, IP-based names (nip.io), other people's VPN domains; a neighbor's domain must point to its IP in DNS and have a real certificate
+Подбор SNI: проверяются все кандидаты параллельно, сначала ✔ по пингу, потом ⚠ с причиной; неподходящие — одной строкой. Строки не вылезают за край окна	SNI picker: all candidates are checked in parallel, ✔ first by ping, then ⚠ with the reason; unsuitable ones in one line. Lines fit the window
+Подбор SNI: итог «лучший SNI и запасные», проверка по списку недоступных из РФ сайтов и готовый список популярных сайтов, если соседей нет	SNI picker: a summary with the best SNI and backups, a check against the list of sites unavailable from Russia, and a ready list of popular sites when there are no neighbors
+Подбор SNI: выбранный SNI одной кнопкой прописывается в inbound Reality в панели (serverNames и target)	SNI picker: the chosen SNI is set in the panel's Reality inbound with one button (serverNames and target)

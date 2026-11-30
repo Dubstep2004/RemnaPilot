@@ -42,7 +42,21 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.10
+## 🆕 What's new in v2.11
+
+#### ✨ New
+
+- SNI picker: a summary with the best SNI and backups, a check against the list of sites unavailable from Russia, and a ready list of popular sites when there are no neighbors
+- SNI picker: the chosen SNI is set in the panel's Reality inbound with one button (serverNames and target)
+
+#### 🚀 Improved
+
+- SNI picker: the check runs on the node itself over SSH — where Reality will run, not on the panel server
+- SNI picker: junk is filtered out — service names, hashes, IP-based names (nip.io), other people's VPN domains; a neighbor's domain must point to its IP in DNS and have a real certificate
+- SNI picker: all candidates are checked in parallel, ✔ first by ping, then ⚠ with the reason; unsuitable ones in one line. Lines fit the window
+
+<details>
+<summary><b>Previous version — v2.10</b></summary>
 
 #### ✨ New
 
@@ -51,18 +65,6 @@ rw
 #### 🔄 Changed
 
 - Folders are the default menu view. The full one-screen list is still there: Other → Appearance → Menu view. Word search works in any view
-
-<details>
-<summary><b>Previous version — v2.9</b></summary>
-
-#### ✨ New
-
-- Ready Xray profiles: Nodes → Ready Xray profiles. VLESS + Reality, VLESS + XHTTP, Trojan, Hysteria2 and "all in one" (Reality + XHTTP + Hysteria2) — keys, ports and sniffing are right from the start; RemnaPilot adds inbounds to squads, switches nodes and creates client hosts
-- Hysteria2 on node: Nodes → Hysteria2 on node. Let's Encrypt certificate (certbot), NET_ADMIN, /dev/shm and the certificate in the node docker-compose, node restart after renewal, the UDP port in the firewall — what used to be done by hand
-
-#### 🔄 Changed
-
-- Menu: two new items in "Nodes", the numbers in "Server" and "Other" moved by 2
 
 </details>
 
@@ -153,7 +155,8 @@ rw
 - **Selfsteal for Reality** — your own site on the node domain
 - **Torrent blocking** (Xray rule or Torrent Blocker)
 - **Ad and tracker blocking** for all clients
-- **Reality SNI** picker, IP check **from Russia**
+- **Reality SNI picker** right on the node: junk filtering, best SNI and backups, set into the profile
+- IP check **from Russia**
 
 </td>
 <td valign="top">

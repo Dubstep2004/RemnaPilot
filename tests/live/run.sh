@@ -333,6 +333,26 @@ out=$(printf '\n11443\n0\n0\nn\n' | fn 'apply_ui; xt_create reality; echo "rc=$?
 profs=$(fn 'api GET /api/config-profiles >/dev/null; echo "$API_OUT"')
 check "в панели все профили" 'for n in RP-Reality RP-XHTTP RP-Trojan RP-Hysteria2 RP-Reality-2; do grep -q "\"$n\"" <<< "$profs" || exit 1; done'
 
+sec "v2.11: подбор SNI"
+out=$(printf '1\n0\n' | fn 'apply_ui; sni_run list "www.microsoft.com github.com expired.badssl.com self-signed.badssl.com"; echo "rc=$?"'); noerr "SNI: список" "$out"
+printf '%s\n' "$out" | grep -E '✔|⚠|✖|Ещё|Запасные|rc=' | sed 's/^/      │ /'
+has "есть лучший SNI" "Лучший SNI:" "$out"
+check "сайты с плохим сертификатом не в таблице" '! grep -E "^ +[0-9]+ [✔⚠] (expired|self-signed)" <<< "$(plain <<< "$out")"'
+has "…а посчитаны как неподходящие" "Ещё не подходят: 2" "$out"
+check "строки не длиннее 80 знаков" 'python3 -c "import sys; assert max(len(l) for l in sys.stdin.read().splitlines()) <= 80" <<< "$(plain <<< "$out")"'
+out=$(printf '1\n1\n1\n' | fn 'apply_ui; sni_run list "github.com"; echo "rc=$?"'); noerr "SNI: прописать в Reality" "$out"
+has "SNI прописан в inbound" "serverNames github.com" "$out"
+profs=$(fn 'api GET /api/config-profiles >/dev/null; echo "$API_OUT"')
+check "в профиле Reality: serverNames и target github.com" 'python3 -c "
+import json,sys
+ok=any((i.get(\"streamSettings\") or {}).get(\"realitySettings\",{}).get(\"serverNames\")==[\"github.com\"] and i[\"streamSettings\"][\"realitySettings\"].get(\"target\",i[\"streamSettings\"][\"realitySettings\"].get(\"dest\"))==\"github.com:443\"
+  for p in json.load(sys.stdin)[\"response\"][\"configProfiles\"] for i in (p.get(\"config\") or {}).get(\"inbounds\",[]))
+assert ok" <<< "$profs"'
+out=$(printf '1\n0\n' | fn 'apply_ui; sni_run neighbors; echo "rc=$?"'); noerr "SNI: соседи" "$out"
+printf '%s\n' "$out" | grep -E 'IP:|подсети|Настоящих|Лучший|rc=' | sed 's/^/      │ /'
+has "соседи: подсеть просканирована" "в подсети:" "$out"
+check "соседи: мусора в таблице нет" '! grep -E "^ +[0-9]+ [✔⚠] .*(nip\.io|\.invalid|hysteria|vpn)" <<< "$(plain <<< "$out")"'
+
 sec "v2.8: IPv6"
 v6=$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)
 out=$(printf '1\n' | fn 'apply_ui; ipv6_set off; echo "rc=$?"'); noerr "IPv6 выкл" "$out"; has "выключен" "IPv6 выключен" "$out"
@@ -344,7 +364,7 @@ check "панель работает" panel_up
 
 sec "v2.8: меню на английском — новые экраны"
 echo flat > /etc/rw/menu_mode
-for n in 2 4 5 20 21 22 29 30 31 33 34 37; do
+for n in 2 4 5 20 21 22 29 30 31 32 33 34 37; do
   o=$(printf '%s\n\n\n0\n\n0\n0\n0\n' "$n" | RP_LANG=en RP_NO_LIVE=1 TERM=xterm-256color timeout 60 script -qc "bash '$RP'" /dev/null 2>&1 | plain)
   left=$(perl -CSD -Mutf8 -ne 'print if /\p{Cyrillic}/ && !/Язык|Русский/' <<< "$o" | sort -u)
   check "пункт $n на английском" '[[ -z "$left" ]]'; [[ -n "$left" ]] && printf '%s\n' "$left" | head -5 | sed 's/^/      │ /'
