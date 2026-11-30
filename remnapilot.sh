@@ -54,7 +54,7 @@ set -o pipefail
 export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # cron даёт урезанный PATH
 RP_NAME="RemnaPilot"
 RP_CANCEL=10        # код «отменено пользователем»: не успех и не ошибка (журнал пишет «отменено»)
-RP_VERSION="2.11"
+RP_VERSION="2.11.1"
 CERT_METHOD="${CERT_METHOD:-}"
 STOPPED_CT=(); STOPPED_SVC=(); FW_OPENED=()
 
@@ -5938,6 +5938,8 @@ theme_swatch() { # цветные блоки темы
 
 # ---------- версия ----------
 RP_CHANGELOG=(
+  "2.11.1|fix|Меню на английском: в главном экране длинное название папки (Protection) больше не сдвигает колонку с числом пунктов"
+  "2.11.1|change|README: новые скриншоты — меню папками, папка «Ноды», подбор SNI, темы и «Что нового»"
   "2.11|improve|Подбор SNI: проверка идёт на самой ноде по SSH — там, где будет Reality, а не на сервере панели"
   "2.11|improve|Подбор SNI: мусор отсеивается — служебные имена, хеши, адреса из IP (nip.io), домены чужих VPN; домен соседа должен указывать в DNS на его IP и иметь настоящий сертификат"
   "2.11|improve|Подбор SNI: проверяются все кандидаты параллельно, сначала ✔ по пингу, потом ⚠ с причиной; неподходящие — одной строкой. Строки не вылезают за край окна"
@@ -6993,7 +6995,7 @@ menu() {
       for i in "${!MENU_SECTIONS[@]}"; do
         IFS='|' read -r name hint nums <<< "${MENU_SECTIONS[$i]}"
         ids+=("s:$i")
-        item "${#ids[@]}" "${MENU_ICONS[$i]} $(padr "$name" 10)" "$(printf "%2s" "$(sec_count "$nums")")$( [[ "${UI_HINTS:-on}" == off ]] || echo " · $hint")"
+        item "${#ids[@]}" "${MENU_ICONS[$i]} $(padr "$name" 11)" "$(printf "%2s" "$(sec_count "$nums")")$( [[ "${UI_HINTS:-on}" == off ]] || echo " · $hint")"
       done
     fi
     item 0 "Выход"; hr
@@ -9463,4 +9465,6 @@ IPv6, BBR, swap	IPv6, BBR, swap
 Подбор SNI: проверяются все кандидаты параллельно, сначала ✔ по пингу, потом ⚠ с причиной; неподходящие — одной строкой. Строки не вылезают за край окна	SNI picker: all candidates are checked in parallel, ✔ first by ping, then ⚠ with the reason; unsuitable ones in one line. Lines fit the window
 Подбор SNI: итог «лучший SNI и запасные», проверка по списку недоступных из РФ сайтов и готовый список популярных сайтов, если соседей нет	SNI picker: a summary with the best SNI and backups, a check against the list of sites unavailable from Russia, and a ready list of popular sites when there are no neighbors
 Подбор SNI: выбранный SNI одной кнопкой прописывается в inbound Reality в панели (serverNames и target)	SNI picker: the chosen SNI is set in the panel's Reality inbound with one button (serverNames and target)
+Меню на английском: в главном экране длинное название папки (Protection) больше не сдвигает колонку с числом пунктов	English menu: a long folder name (Protection) no longer shifts the item-count column on the main screen
+README: новые скриншоты — меню папками, папка «Ноды», подбор SNI, темы и «Что нового»	README: new screenshots — folder menu, the Nodes folder, SNI picker, themes and What's new
 __RP_EN_END__

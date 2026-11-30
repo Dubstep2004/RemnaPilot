@@ -42,7 +42,18 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.11
+## 🆕 What's new in v2.11.1
+
+#### 🐛 Fixed
+
+- English menu: a long folder name (Protection) no longer shifts the item-count column on the main screen
+
+#### 🔄 Changed
+
+- README: new screenshots — folder menu, the Nodes folder, SNI picker, themes and What's new
+
+<details>
+<summary><b>Previous version — v2.11</b></summary>
 
 #### ✨ New
 
@@ -54,17 +65,6 @@ rw
 - SNI picker: the check runs on the node itself over SSH — where Reality will run, not on the panel server
 - SNI picker: junk is filtered out — service names, hashes, IP-based names (nip.io), other people's VPN domains; a neighbor's domain must point to its IP in DNS and have a real certificate
 - SNI picker: all candidates are checked in parallel, ✔ first by ping, then ⚠ with the reason; unsuitable ones in one line. Lines fit the window
-
-<details>
-<summary><b>Previous version — v2.10</b></summary>
-
-#### ✨ New
-
-- Folder menu: the main screen shows 7 folders with icons and item counts, inside — items in groups (e.g. in "Nodes": status, protocols, blocking, tools). "0" returns to the folders
-
-#### 🔄 Changed
-
-- Folders are the default menu view. The full one-screen list is still there: Other → Appearance → Menu view. Word search works in any view
 
 </details>
 
@@ -176,11 +176,13 @@ rw
 
 ## 🎨 Make it yours
 
-Everything is in **Other → Appearance**: theme, number style (`1` `1)` `[1]` `1.` `①`), logo, status view, compact mode, a sectioned menu and **live status** — the status box refreshes by itself while the menu is open.
+The menu opens as **folders**: 7 folders on the main screen, items in groups inside. Everything is in **Other → Appearance**: theme, number style (`1` `1)` `[1]` `1.` `①`), logo, status view, compact mode, menu view (folders or the full list) and **live status** — the status box refreshes by itself while the menu is open.
 
 **Search** — instead of a number, type a word like `cert`, `backup` or `warp` and the item opens right away.
 
 <div align="center">
+<img src="assets/folder-ru.png" width="400" alt="Nodes folder">&nbsp;&nbsp;<img src="assets/sni.png" width="420" alt="Reality SNI picker">
+<br><br>
 <img src="assets/themes.png" width="820" alt="6 themes">
 </div>
 
