@@ -46,6 +46,8 @@ rw
 
 #### ✨ New
 
+- Panel + node on one server: placeholder site on the node domain via the panel web server (Nginx or Caddy) on 127.0.0.1:8443, random, Reality points to it
+- Node install: WARP with one question (yes/no) — ChatGPT, Gemini, Netflix via Cloudflare
 - Node reinstall: web server — keep, switch to Nginx or Caddy with a random placeholder site, or remove
 - Node install: Nginx or Caddy web server of your choice (selfsteal). A random placeholder site is installed — switch to another or your own: Nodes → Selfsteal for Reality → Change placeholder site
 

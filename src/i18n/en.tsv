@@ -2508,3 +2508,33 @@ Remnawave + Nginx или Caddy + HTTPS	Remnawave + Nginx or Caddy + HTTPS
 ✔ Веб-сервер с сайтом-заглушкой убран	✔ Web server with the placeholder site removed
 ⚠ Веб-сервер убрать не получилось	⚠ Could not remove the web server
 Переустановка ноды: веб-сервер — оставить, сменить на Nginx или Caddy со случайным сайтом-заглушкой или убрать	Node reinstall: web server — keep, switch to Nginx or Caddy with a random placeholder site, or remove
+Веб-сервер панели отдаст случайный сайт на домене ноды на 127.0.0.1:	The panel web server will serve a random site on the node domain on 127.0.0.1:
+— Reality будет маскироваться под него.	— Reality will disguise itself as it.
+Домен ноды для сайта (Enter — без сайта)	Node domain for the site (Enter — no site)
+Это домен панели — для сайта нужен домен ноды	This is the panel domain — the site needs the node domain
+Сайт-заглушка уже стоит через веб-сервер панели (	The placeholder site is already served by the panel web server (
+убрать его: Ноды → Selfsteal для Reality → Удалить	remove it: Nodes → Selfsteal for Reality → Remove
+веб-сервер панели (	panel web server (
+Ставлю WARP на ноду	Installing WARP on the node
+⚠ WARP не встал:	⚠ WARP failed:
+поставить позже: Ноды → WARP на ноде	install later: Nodes → WARP on node
+Не нашёл docker-compose веб-сервера панели	Panel web server docker-compose not found
+ожидал его рядом с	expected it next to
+Ставлю сайт-заглушку на	Installing the placeholder site on
+через веб-сервер панели (	via the panel web server (
+Не получилось добавить каталог сайта в docker-compose веб-сервера	Could not add the site folder to the web server docker-compose
+нет строки «volumes:» в	no "volumes:" line in
+Веб-сервер не принял сайт-заглушку — вернул как было	The web server rejected the placeholder site — rolled back
+пока не выпущен — сайт работает с временным	not issued yet — the site uses a temporary one
+⚠ Caddy пока не выпустил сертификат для	⚠ Caddy has not issued a certificate for
+— будет пробовать сам (A-запись должна указывать на этот сервер)	yet — it will keep trying (the A record must point to this server)
+"] · порт inbound — не 443 (его занимает веб-сервер панели)	"] · inbound port — not 443 (the panel web server uses it)
+✔ Сайт-заглушка	✔ Placeholder site
+убран из веб-сервера панели	removed from the panel web server
+WARP на ноде — ChatGPT, Gemini, Netflix через Cloudflare? [y/N]	WARP on the node — ChatGPT, Gemini, Netflix via Cloudflare? [y/N]
+САЙТ-ЗАГЛУШКА (SELFSTEAL)	PLACEHOLDER SITE (SELFSTEAL)
+Панель + нода на одном сервере: сайт-заглушка на домене ноды через веб-сервер панели (Nginx или Caddy) на 127.0.0.1:8443, случайный, Reality смотрит на него	Panel + node on one server: placeholder site on the node domain via the panel web server (Nginx or Caddy) on 127.0.0.1:8443, random, Reality points to it
+Установка ноды: WARP одним вопросом (да/нет) — ChatGPT, Gemini, Netflix через Cloudflare	Node install: WARP with one question (yes/no) — ChatGPT, Gemini, Netflix via Cloudflare
+сайт-заглушка слушает 127.0.0.1:	the placeholder site listens on 127.0.0.1:
+освободи порт и запусти ещё раз	free the port and run again
+(снаружи не виден)	(not visible from outside)

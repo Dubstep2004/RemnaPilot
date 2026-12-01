@@ -331,6 +331,26 @@ check "nginx отдаёт новый сайт сразу" 'curl -sk --max-time 5
 out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "selfsteal nginx удалён" "selfsteal удалён" "$out"
 check "хук продления удалён" '[[ ! -e /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh ]]'
 
+sec "v2.15: сайт-заглушка через веб-сервер панели (панель + нода на одном сервере)"
+out=$(printf '0\n0\n' | fn 'apply_ui; panel_selfsteal_up ss4.rp-live.test; echo "rc=$?"'); noerr "сайт через nginx панели" "$out"
+printf '%s\n' "$out" | grep -E '✔|✖|⚠|rc=' | sed 's/^/      │ /'
+has "установлен" "rc=0" "$out"
+check "nginx панели принял конфиг" 'docker exec remnawave-nginx nginx -t >/dev/null 2>&1'
+check "каталог сайта смонтирован в nginx панели" 'docker exec remnawave-nginx test -s /opt/selfsteal/html/index.html'
+page=$(curl -sk --max-time 5 --resolve ss4.rp-live.test:8443:127.0.0.1 https://ss4.rp-live.test:8443/)
+check "сайт открывается на 127.0.0.1:8443" 'grep -qi "<html" <<< "$page" && ! grep -q "Welcome to nginx" <<< "$page"'
+check "порт 8443 — только 127.0.0.1" 'ss -ltnH "sport = :8443" | grep -q "127.0.0.1:8443" && ! ss -ltnH "sport = :8443" | grep -qE "(0\.0\.0\.0|\*|\[::\]):8443"'
+code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve ss4.rp-live.test:443:127.0.0.1 https://ss4.rp-live.test/); check "на публичном 443 сайта нет (рукопожатие отклонено)" '[[ "$code" == 000 ]]'
+code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve panel.rp-live.test:443:127.0.0.1 https://panel.rp-live.test/); check "панель работает как раньше (HTTP $code)" '[[ "$code" =~ ^[23] ]]'
+out=$(fn 'apply_ui; remove_domains' <<< '0'); check "«Удалить старые домены» не предлагает домен сайта" '! grep -q "ss4.rp-live.test" <<< "$(sed -n "/СТАРЫЕ ДОМЕНЫ/,\$p" <<< "$out")"'
+out=$(printf '1\n12\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "Стандартная страница nginx" "$out"
+check "nginx панели отдаёт новый сайт сразу" 'curl -sk --max-time 5 --resolve ss4.rp-live.test:8443:127.0.0.1 https://ss4.rp-live.test:8443/ | grep -q "Welcome to nginx"'
+out=$(fn 'apply_ui; selfsteal_menu' <<< '0'); has "в меню selfsteal — «веб-сервер панели»" "веб-сервер панели" "$out"
+out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "убран" "убран из веб-сервера панели" "$out"
+check "блок и монтирование убраны" '! grep -q rp-selfsteal /opt/remnawave/nginx/nginx.conf && ! grep -q "/opt/selfsteal\|8443" /opt/remnawave/nginx/docker-compose.yml'
+check "nginx панели работает" 'docker exec remnawave-nginx nginx -t >/dev/null 2>&1'
+code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve panel.rp-live.test:443:127.0.0.1 https://panel.rp-live.test/); check "панель открывается (HTTP $code)" '[[ "$code" =~ ^[23] ]]'
+
 sec "v2.9: Hysteria2 на ноде (сертификат, NET_ADMIN, /dev/shm)"
 HD=hy.rp-live.test; mkdir -p /etc/letsencrypt/live/$HD
 openssl req -x509 -nodes -newkey rsa:2048 -days 30 -subj "/CN=$HD" -keyout /etc/letsencrypt/live/$HD/privkey.pem -out /etc/letsencrypt/live/$HD/fullchain.pem >/dev/null 2>&1

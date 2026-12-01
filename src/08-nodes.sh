@@ -96,9 +96,11 @@ ssh_target() { # $1 user@host, $2 port → печатает sudo-префикс
 node_install_local() {
   NP_DOMAIN_DEF=""; ask_node_params || return 1
   node_web_ask || return $?
+  node_warp_ask
   node_script "$NP_PORT" "$NP_SECRET" "$NP_PANEL" | bash || return 1
   node_domain_check "$NP_DOMAIN" "$(curl -4 -s --max-time 5 https://ifconfig.me)"
   node_web_up local "$NP_DOMAIN"
+  node_warp_up local
 }
 
 node_install_remote() {
@@ -110,6 +112,7 @@ node_install_remote() {
   [[ "$hh" =~ ^[0-9.]+$ || "$hh" == *:* ]] || NP_DOMAIN_DEF="$hh"   # сервер указан доменом — он же домен ноды
   ask_node_params || return 1
   node_web_ask || return $?
+  node_warp_ask
   echo "Подключаюсь к $host..."
   local log rc; log=$(mktemp)
   node_script "$NP_PORT" "$NP_SECRET" "$NP_PANEL" | \
@@ -121,6 +124,7 @@ node_install_remote() {
     read -rp "Добавить в список для массового обновления? Имя [${host#*@}]: " name
     node_list_add "${name:-${host#*@}}" "$host" "$port"
     node_web_up "${name:-${host#*@}}|$host|$port" "$NP_DOMAIN"
+    node_warp_up "${name:-${host#*@}}|$host|$port"
   else
     fail "Нода не установилась на $host"; why_first "$(tail -c 8000 "$log")" ssh docker apt
     [[ "${host%%@*}" != root ]] && todo "пользователь не root — ему нужен sudo без пароля"

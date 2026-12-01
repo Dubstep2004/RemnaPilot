@@ -361,7 +361,8 @@ remove_domains() {
   local panel sub all=() cand=() i c sel=() d ans f certs=() cf names first left
   panel=$(detect_old); sub=$(sub_host)
   mapfile -t all < <(all_proxy_domains)
-  for d in "${all[@]}"; do [[ "$d" == "$panel" || "$d" == "$sub" ]] || cand+=("$d"); done
+  local ssd; ssd=$(ss_panel_dom)
+  for d in "${all[@]}"; do [[ "$d" == "$panel" || "$d" == "$sub" || "$d" == "$ssd" ]] || cand+=("$d"); done
 
   box_top
   box_line "${C_MUT}$(padr "Панель" 10)${C0}${CB}${panel:-—}${C0}  ${C_MUT}(не удаляется)${C0}"
