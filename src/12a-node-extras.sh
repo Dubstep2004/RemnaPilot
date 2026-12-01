@@ -384,6 +384,7 @@ selfsteal_install() {
   pi_ask_domain "Домен ноды (например de.example.com)" dom || { echo "  Отменено."; return $RP_CANCEL; }
   ask "Внутренний порт сайта [9443]"; read -r port; port="${port:-9443}"
   [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
+  ss_pick_kind || { echo "  Отменено."; return $RP_CANCEL; }
   [[ "$t" == local ]] && node_domain_check "$dom" "$(curl -4 -s --max-time 5 https://ifconfig.me)" || node_domain_check "$dom" "$(ip_of "$(cut -d'|' -f2 <<< "$t" | cut -d@ -f2)")"
 
   steps 3
@@ -398,6 +399,9 @@ selfsteal_install() {
   [[ "$out" == *RP:VALID* ]] || { fail "Caddy не запустился" docker "$out"; steps_done; return 1; }
   [[ "$out" == *RP:UFW80* ]] && info "Открыл 80/tcp в ufw — нужен Caddy для продления сертификата"
   green "✔ Caddy работает: https://$dom → 127.0.0.1:$port"
+  out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
+  local kn; kn=$(ss_kind_name "$SS_KIND")
+  [[ "$out" == *RP:SITE_OK* ]] && green "✔ Сайт-заглушка: $kn" || yel "⚠ Сайт-заглушка не записался — осталась простая страница"
 
   step "Проверяю сертификат"
   if [[ "$out" == *RP:CERT* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
@@ -436,12 +440,14 @@ selfsteal_menu() {
     echo "  Сайт с настоящим сертификатом, его не заблокировать «за компанию» с чужим SNI."
     section "ДЕЙСТВИЯ"
     item 1 "Установить selfsteal" "здесь или на ноде по SSH"
-    item 2 "Удалить selfsteal"
+    item 2 "Сменить сайт-заглушку" "блог, кофейня, IT-студия…"
+    item 3 "Удалить selfsteal"
     hr; item 0 "Назад"
     ask; read -r c; echo
     case "$c" in
       1) run_action "Selfsteal: установка" selfsteal_install; pause ;;
-      2) run_action "Selfsteal: удаление" selfsteal_remove; pause ;;
+      2) run_action "Selfsteal: сайт-заглушка" selfsteal_site_change; pause ;;
+      3) run_action "Selfsteal: удаление" selfsteal_remove; pause ;;
       0|q|"") return ;;
     esac
   done

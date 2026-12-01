@@ -2344,3 +2344,36 @@ README: новые скриншоты — меню папками, папка «
 панель, ноды, удаление	panel, nodes, removal
 контейнер, образ и каталог ноды	container, image and node directory
 @НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 35	-
+✔ Сайт-заглушка:	✔ Placeholder site:
+⚠ Сайт-заглушка не записался — осталась простая страница	⚠ The placeholder site wasn't written — the simple page stays
+Сменить сайт-заглушку	Change placeholder site
+блог, кофейня, IT-студия…	blog, café, IT studio…
+Selfsteal: сайт-заглушка	Selfsteal: placeholder site
+Документация проекта	Project documentation
+«Скоро открытие»	"Coming soon"
+Стандартная страница nginx	Default nginx page
+САЙТ-ЗАГЛУШКА	PLACEHOLDER SITE
+Посетители (и проверяющие) увидят этот сайт. Название и тексты выбираются случайно.	Visitors (and probers) will see this site. The name and texts are picked at random.
+ЛИЧНЫЕ САЙТЫ	PERSONAL SITES
+БИЗНЕС	BUSINESS
+ПРОДУКТЫ	PRODUCTS
+ПРОСТЫЕ	SIMPLE
+Случайный	Random
+Сайт [r]	Site [r]
+ГДЕ СМЕНИТЬ САЙТ	WHERE TO CHANGE THE SITE
+Блог о путешествиях	Travel blog
+Портфолио дизайнера	Designer portfolio
+Фотограф	Photographer
+Кофейня	Café
+IT-студия	IT studio
+Лендинг приложения	App landing page
+Сервер (user@IP или домен, по умолчанию root@):	Server (user@IP or domain, root@ by default):
+IP или домен панели (порт ноды откроется только для него; пусто — пропустить) [	Panel IP or domain (the node port opens only for it; empty — skip) [
+» — не IP и не домен	" is neither an IP nor a domain
+не найден в DNS — укажи IP панели	not found in DNS — enter the panel IP
+Домен ноды [	Node domain [
+Сервер панели (user@IP или домен, по умолчанию root@)	Panel server (user@IP or domain, root@ by default)
+Новый сервер (user@IP или домен, по умолчанию root@)	New server (user@IP or domain, root@ by default)
+Сайты-заглушки для selfsteal: блог, портфолио, фотограф, кофейня, IT-студия, лендинг приложения, документация, «скоро открытие», страница nginx — список по типам; название и тексты случайные, чтобы сайты на разных нодах не совпадали. Сменить сайт — Ноды → Selfsteal → Сменить сайт-заглушку, без перезапуска	Placeholder sites for selfsteal: blog, portfolio, photographer, café, IT studio, app landing, documentation, "coming soon", nginx page — a list grouped by type; random name and texts so sites on different nodes don't match. Change it in Nodes → Selfsteal → Change placeholder site, no restart
+Обновить RemnaPilot: только с GitHub — пункт сразу проверяет и обновляет, без выбора «из файла» (обновление из файла осталось в команде rw --self-update файл)	Update RemnaPilot: GitHub only — the item checks and updates right away, no "from file" choice (updating from a file is still available as rw --self-update file)
+Установка ноды через домен: вместо IP панели можно ввести её домен (RemnaPilot сам найдёт IP для firewall), сервер ноды — доменом, и тогда он же предлагается доменом ноды	Node install by domain: the panel's domain can be entered instead of its IP (RemnaPilot finds the IP for the firewall), the node server can be given by domain, and then it is offered as the node domain

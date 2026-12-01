@@ -58,11 +58,18 @@ ask_node_params() { # заполняет NP_PORT NP_SECRET NP_PANEL
   NP_SECRET=$(echo "$NP_SECRET" | sed -E 's/^[[:space:]]*(SECRET_KEY=)?["'"'"']?//; s/["'"'"']?[[:space:]]*$//')
   [[ "$NP_SECRET" =~ ^[A-Za-z0-9+/=_.-]{20,}$ ]] || { err "SECRET_KEY выглядит некорректно"; return 1; }
   [[ -f "$RW_DIR/.env" ]] && def_ip=$(curl -4 -s --max-time 5 https://ifconfig.me || true)
-  read -rp "IP панели (порт ноды откроется только для него; пусто — пропустить) [${def_ip:-}]: " NP_PANEL
-  NP_PANEL="${NP_PANEL:-$def_ip}"
-  [[ -z "$NP_PANEL" || "$NP_PANEL" =~ ^[0-9.]+$ || "$NP_PANEL" =~ : ]] || { err "некорректный IP"; return 1; }
+  read -rp "IP или домен панели (порт ноды откроется только для него; пусто — пропустить) [${def_ip:-}]: " NP_PANEL
+  NP_PANEL=$(clean_domain "${NP_PANEL:-$def_ip}")
+  if [[ -n "$NP_PANEL" && ! "$NP_PANEL" =~ ^[0-9.]+$ && ! "$NP_PANEL" =~ : ]]; then   # домен → IP
+    valid_domain "$NP_PANEL" || { err "«$NP_PANEL» — не IP и не домен"; return 1; }
+    local pip; pip=$(ip_of "$NP_PANEL")
+    [[ -n "$pip" ]] || { err "домен $NP_PANEL не найден в DNS — укажи IP панели"; return 1; }
+    info "Панель $NP_PANEL → $pip"; NP_PANEL="$pip"
+  fi
   echo "Домен ноды — адрес, который ты укажешь в панели (Ноды → Адрес) и в хостах для клиентов."
-  read -rp "Домен ноды (Enter — без домена, по IP): " NP_DOMAIN; NP_DOMAIN=$(clean_domain "$NP_DOMAIN")
+  if [[ -n "${NP_DOMAIN_DEF:-}" ]]; then read -rp "Домен ноды [$NP_DOMAIN_DEF]: " NP_DOMAIN; NP_DOMAIN="${NP_DOMAIN:-$NP_DOMAIN_DEF}"
+  else read -rp "Домен ноды (Enter — без домена, по IP): " NP_DOMAIN; fi
+  NP_DOMAIN=$(clean_domain "$NP_DOMAIN")
   [[ -z "$NP_DOMAIN" ]] || valid_domain "$NP_DOMAIN" || { err "«$NP_DOMAIN» — не похоже на домен"; return 1; }
 }
 
@@ -87,16 +94,18 @@ ssh_target() { # $1 user@host, $2 port → печатает sudo-префикс
 }
 
 node_install_local() {
-  ask_node_params || return 1
+  NP_DOMAIN_DEF=""; ask_node_params || return 1
   node_script "$NP_PORT" "$NP_SECRET" "$NP_PANEL" | bash || return 1
   node_domain_check "$NP_DOMAIN" "$(curl -4 -s --max-time 5 https://ifconfig.me)"
 }
 
 node_install_remote() {
   local host port name ans
-  read -rp "Сервер (user@IP, по умолчанию root@): " host
+  read -rp "Сервер (user@IP или домен, по умолчанию root@): " host
   [[ -n "$host" ]] || return 0; [[ "$host" == *@* ]] || host="root@$host"
   read -rp "SSH-порт [22]: " port; port="${port:-22}"
+  local hh="${host#*@}"; NP_DOMAIN_DEF=""
+  [[ "$hh" =~ ^[0-9.]+$ || "$hh" == *:* ]] || NP_DOMAIN_DEF="$hh"   # сервер указан доменом — он же домен ноды
   ask_node_params || return 1
   echo "Подключаюсь к $host..."
   local log rc; log=$(mktemp)
@@ -116,7 +125,7 @@ node_install_remote() {
 }
 
 node_oneliner() {
-  ask_node_params || return 1
+  NP_DOMAIN_DEF=""; ask_node_params || return 1
   echo; bold "Скопируй целиком и вставь на новом сервере (под root):"; echo
   echo "bash <<'RWNODE'"; node_script "$NP_PORT" "$NP_SECRET" "$NP_PANEL"; echo "RWNODE"
   [[ -n "$NP_DOMAIN" ]] && { echo; node_domain_check "$NP_DOMAIN" ""; }
@@ -136,7 +145,7 @@ node_list_show() {
 node_add_menu() {
   local name host port
   read -rp "Имя ноды: " name; [[ -n "$name" ]] || return
-  read -rp "Сервер (user@IP, по умолчанию root@): " host; [[ -n "$host" ]] || return
+  read -rp "Сервер (user@IP или домен, по умолчанию root@): " host; [[ -n "$host" ]] || return
   [[ "$host" == *@* ]] || host="root@$host"
   read -rp "SSH-порт [22]: " port
   node_list_add "${name// /_}" "$host" "${port:-22}"

@@ -332,19 +332,10 @@ self_update_online() {
   self_update "$t"; local rc=$?; rm -f "$t"; return $rc
 }
 
-self_update_menu() {
-  local c rv
-  rv=$(rp_remote_version)
-  section "RemnaPilot"
-  echo "   Сейчас v$RP_VERSION, на GitHub ${rv:+v$rv}${rv:-—}"
-  item 1 "Обновить с GitHub"
-  item 2 "Обновить из файла" "загруженного на сервер"
-  item 0 "Назад"
-  ask; read -r c; echo
-  case "$c" in
-    1) run_action "Обновление RemnaPilot (GitHub)" self_update_online ;;
-    2) run_action "Обновление RemnaPilot (файл)" self_update ;;
-  esac
+self_update_menu() { # только GitHub: сразу проверить и обновить
+  local rv; rv=$(rp_remote_version)
+  echo "   Сейчас v$RP_VERSION, на GitHub ${rv:+v$rv}${rv:-—}"; echo
+  run_action "Обновление RemnaPilot (GitHub)" self_update_online
 }
 
 # ----- самообновление из файла -----
