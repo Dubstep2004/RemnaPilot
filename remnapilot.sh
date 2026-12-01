@@ -54,7 +54,7 @@ set -o pipefail
 export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # cron даёт урезанный PATH
 RP_NAME="RemnaPilot"
 RP_CANCEL=10        # код «отменено пользователем»: не успех и не ошибка (журнал пишет «отменено»)
-RP_VERSION="2.12"
+RP_VERSION="2.13"
 CERT_METHOD="${CERT_METHOD:-}"
 STOPPED_CT=(); STOPPED_SVC=(); FW_OPENED=()
 
@@ -2042,6 +2042,43 @@ c=docker-compose.yml; [ -f "$c" ] || c=compose.yml
 docker compose -f "$c" down --rmi all --remove-orphans 2>&1 | tail -3
 cd / && rm -rf "$d" && echo "REMOVED $d"
 EOF
+}
+
+node_reinstall_script() {
+  cat <<'EOF'
+d=""; for x in /opt/remnanode /opt/remnawave-node /opt/remnawave; do
+  for f in docker-compose.yml compose.yml; do [ -f "$x/$f" ] && grep -q 'remnawave/node' "$x/$f" && { d=$x; c=$f; break 2; }; done
+done
+[ -n "$d" ] || { echo "RP:NONODE"; exit 3; }
+cd "$d" || exit 1
+cp -a "$c" "$c.bak-reinstall"; [ -f .env ] && cp -a .env .env.bak-reinstall
+docker compose -f "$c" pull >/tmp/rp-node-re.log 2>&1 || { echo "RP:PULLFAIL"; tail -5 /tmp/rp-node-re.log; exit 4; }
+docker compose -f "$c" down --rmi all --remove-orphans >>/tmp/rp-node-re.log 2>&1
+docker compose -f "$c" up -d >>/tmp/rp-node-re.log 2>&1 || { echo "RP:UPFAIL"; tail -5 /tmp/rp-node-re.log; exit 5; }
+for i in $(seq 1 15); do [ "$(docker inspect -f '{{.State.Status}}' remnanode 2>/dev/null)" = running ] && { echo "RP:REINSTALLED $d"; exit 0; }; sleep 2; done
+echo "RP:NOTRUNNING"; docker logs --tail 20 remnanode 2>&1; exit 6
+EOF
+}
+
+node_reinstall() {
+  local t nm out
+  pick_targets "КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }
+  echo "Переустановка ноды: свежий образ и новый контейнер. docker-compose, SECRET_KEY и порт остаются —"
+  echo "нода останется в панели, перенастраивать ничего не нужно. Клиенты отключатся примерно на минуту."
+  ask "Переустановить? [y/N]"; read -r out; [[ "$out" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  local bad=0
+  for t in "${TARGETS[@]}"; do
+    nm=$(target_name "$t")
+    out=$(run_on "$t" "$(node_reinstall_script)" 2>&1 </dev/null)
+    case "$out" in
+      *RP:REINSTALLED*) green "✔ $nm: нода переустановлена (${out##*RP:REINSTALLED })" ;;
+      *RP:NONODE*)      yel "⚠ $nm: ноды нет"; bad=1 ;;
+      *RP:PULLFAIL*)    fail "$nm: образ не скачался — нода не тронута" docker "${out#*RP:PULLFAIL}"; bad=1 ;;
+      *RP:UPFAIL*|*RP:NOTRUNNING*) fail "$nm: нода не запустилась после переустановки" container "$out"; todo "логи: docker logs --tail 30 remnanode"; bad=1 ;;
+      *)                fail "$nm: не получилось"; why_first "$out" ssh docker; bad=1 ;;
+    esac
+  done
+  return $bad
 }
 
 node_uninstall() {
@@ -6211,6 +6248,8 @@ theme_swatch() { # цветные блоки темы
 
 # ---------- версия ----------
 RP_CHANGELOG=(
+  "2.13|new|Переустановить ноду: Установка → Переустановить ноду. Свежий образ и новый контейнер, docker-compose, SECRET_KEY и порт сохраняются — нода остаётся в панели. Здесь или на нодах по SSH, сразу на нескольких"
+  "2.13|change|Папка «Установка» разложена по группам: Установка, Переустановка (панель и нода), Удаление (нода и панель). Номера в полном списке после «Установки» сдвинулись на 1"
   "2.12|new|Сайты-заглушки для selfsteal: 12 готовых (блог, портфолио, фотограф, подкаст, кофейня, цветочная мастерская, IT-студия, онлайн-школа, лендинг приложения, документация, «скоро открытие», страница nginx) на русском или английском, список по типам, или свой сайт (.html, папка, .zip / .tar.gz). Название и тексты случайные — сайты на разных нодах не совпадают. Сменить — Ноды → Selfsteal → Сменить сайт-заглушку, без перезапуска"
   "2.12|change|Обновить RemnaPilot: только с GitHub — пункт сразу проверяет и обновляет, без выбора «из файла» (обновление из файла осталось в команде rw --self-update файл)"
   "2.12|improve|Установка ноды через домен: вместо IP панели можно ввести её домен (RemnaPilot сам найдёт IP для firewall), сервер ноды — доменом, и тогда он же предлагается доменом ноды"
@@ -7014,6 +7053,7 @@ item_info() {
     48) echo "Блокировка торрентов|" ;;
     49) echo "Блокировка рекламы и трекеров|" ;;
     51) echo "Готовые профили Xray|Reality · XHTTP · Trojan · Hysteria2" ;;
+    54) echo "Переустановить ноду|свежий образ, настройки сохранятся" ;;
     53) echo "Удалить ноду|контейнер, образ и каталог ноды" ;;
     52) echo "Hysteria2 на ноде|Let's Encrypt · NET_ADMIN · UDP-порт" ;;
     50) echo "IPv6|$( [[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null)" == 1 ]] && echo выключен || echo включён)" ;;
@@ -7022,7 +7062,7 @@ item_info() {
 
 # Папки: название|подсказка|пункты. «@ГРУППА» — подзаголовок внутри папки («_» — пробел).
 MENU_SECTIONS=(
-  "Установка|панель, ноды, удаление|@УСТАНОВКА 36 41 13 42 43 @УДАЛЕНИЕ 53 39"
+  "Установка|панель, ноды, удаление|@УСТАНОВКА 36 41 13 42 @ПЕРЕУСТАНОВКА 43 54 @УДАЛЕНИЕ 53 39"
   "Домены|смена, домен ноды, откат|1 37 2 3 4"
   "Панель|обновления, база, логи|@УПРАВЛЕНИЕ 5 6 7 8 9 @БАЗА 11 32 12 @ПЕРЕНОС_И_СЕРВЕРЫ 23 44"
   "Защита|вход, пароль, firewall|@ПАНЕЛЬ 45 46 38 10 @СЕРВЕР 17 18"
@@ -7108,6 +7148,7 @@ run_item() { # внутренний номер пункта → действие
     49) ads_menu ;;
     50) ipv6_menu ;;
     51) xt_menu ;;
+    54) screen "Переустановка ноды"; echo; run_action "Переустановка ноды" node_reinstall; pause ;;
     53) screen "Удаление ноды"; echo; run_action "Удаление ноды" node_uninstall; pause ;;
     52) screen "Hysteria2 на ноде"; echo; run_action "Hysteria2 на ноде" hy2_menu; pause ;;
     28) install_cmd; pause ;;
@@ -9802,4 +9843,19 @@ IP или домен панели (порт ноды откроется толь
 Цветочная мастерская	Flower studio
 Онлайн-школа	Online school
 : не получилось	: failed
+Переустановить ноду: Установка → Переустановить ноду. Свежий образ и новый контейнер, docker-compose, SECRET_KEY и порт сохраняются — нода остаётся в панели. Здесь или на нодах по SSH, сразу на нескольких	Reinstall node: Install → Reinstall node. A fresh image and a new container; docker-compose, SECRET_KEY and the port are kept — the node stays in the panel. Here or on nodes over SSH, several at once
+Папка «Установка» разложена по группам: Установка, Переустановка (панель и нода), Удаление (нода и панель). Номера в полном списке после «Установки» сдвинулись на 1	The "Install" folder is split into groups: Install, Reinstall (panel and node), Removal (node and panel). Numbers in the full list after "Install" moved by 1
+Переустановить ноду	Reinstall node
+свежий образ, настройки сохранятся	fresh image, settings are kept
+ПЕРЕУСТАНОВКА	REINSTALL
+Переустановка ноды	Node reinstall
+КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ	WHICH NODE TO REINSTALL
+Переустановка ноды: свежий образ и новый контейнер. docker-compose, SECRET_KEY и порт остаются —	Node reinstall: a fresh image and a new container. docker-compose, SECRET_KEY and the port stay —
+нода останется в панели, перенастраивать ничего не нужно. Клиенты отключатся примерно на минуту.	the node stays in the panel, nothing to reconfigure. Clients disconnect for about a minute.
+Переустановить? [y/N]	Reinstall? [y/N]
+: нода переустановлена (	: node reinstalled (
+: ноды нет	: no node
+: образ не скачался — нода не тронута	: the image didn't download — the node is untouched
+: нода не запустилась после переустановки	: the node didn't start after the reinstall
+логи: docker logs --tail 30 remnanode	logs: docker logs --tail 30 remnanode
 __RP_EN_END__

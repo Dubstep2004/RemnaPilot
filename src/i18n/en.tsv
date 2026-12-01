@@ -2403,3 +2403,18 @@ IP или домен панели (порт ноды откроется толь
 Цветочная мастерская	Flower studio
 Онлайн-школа	Online school
 : не получилось	: failed
+Переустановить ноду: Установка → Переустановить ноду. Свежий образ и новый контейнер, docker-compose, SECRET_KEY и порт сохраняются — нода остаётся в панели. Здесь или на нодах по SSH, сразу на нескольких	Reinstall node: Install → Reinstall node. A fresh image and a new container; docker-compose, SECRET_KEY and the port are kept — the node stays in the panel. Here or on nodes over SSH, several at once
+Папка «Установка» разложена по группам: Установка, Переустановка (панель и нода), Удаление (нода и панель). Номера в полном списке после «Установки» сдвинулись на 1	The "Install" folder is split into groups: Install, Reinstall (panel and node), Removal (node and panel). Numbers in the full list after "Install" moved by 1
+Переустановить ноду	Reinstall node
+свежий образ, настройки сохранятся	fresh image, settings are kept
+ПЕРЕУСТАНОВКА	REINSTALL
+Переустановка ноды	Node reinstall
+КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ	WHICH NODE TO REINSTALL
+Переустановка ноды: свежий образ и новый контейнер. docker-compose, SECRET_KEY и порт остаются —	Node reinstall: a fresh image and a new container. docker-compose, SECRET_KEY and the port stay —
+нода останется в панели, перенастраивать ничего не нужно. Клиенты отключатся примерно на минуту.	the node stays in the panel, nothing to reconfigure. Clients disconnect for about a minute.
+Переустановить? [y/N]	Reinstall? [y/N]
+: нода переустановлена (	: node reinstalled (
+: ноды нет	: no node
+: образ не скачался — нода не тронута	: the image didn't download — the node is untouched
+: нода не запустилась после переустановки	: the node didn't start after the reinstall
+логи: docker logs --tail 30 remnanode	logs: docker logs --tail 30 remnanode

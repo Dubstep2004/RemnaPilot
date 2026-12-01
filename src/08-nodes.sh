@@ -245,6 +245,43 @@ cd / && rm -rf "$d" && echo "REMOVED $d"
 EOF
 }
 
+node_reinstall_script() {
+  cat <<'EOF'
+d=""; for x in /opt/remnanode /opt/remnawave-node /opt/remnawave; do
+  for f in docker-compose.yml compose.yml; do [ -f "$x/$f" ] && grep -q 'remnawave/node' "$x/$f" && { d=$x; c=$f; break 2; }; done
+done
+[ -n "$d" ] || { echo "RP:NONODE"; exit 3; }
+cd "$d" || exit 1
+cp -a "$c" "$c.bak-reinstall"; [ -f .env ] && cp -a .env .env.bak-reinstall
+docker compose -f "$c" pull >/tmp/rp-node-re.log 2>&1 || { echo "RP:PULLFAIL"; tail -5 /tmp/rp-node-re.log; exit 4; }
+docker compose -f "$c" down --rmi all --remove-orphans >>/tmp/rp-node-re.log 2>&1
+docker compose -f "$c" up -d >>/tmp/rp-node-re.log 2>&1 || { echo "RP:UPFAIL"; tail -5 /tmp/rp-node-re.log; exit 5; }
+for i in $(seq 1 15); do [ "$(docker inspect -f '{{.State.Status}}' remnanode 2>/dev/null)" = running ] && { echo "RP:REINSTALLED $d"; exit 0; }; sleep 2; done
+echo "RP:NOTRUNNING"; docker logs --tail 20 remnanode 2>&1; exit 6
+EOF
+}
+
+node_reinstall() {
+  local t nm out
+  pick_targets "КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }
+  echo "Переустановка ноды: свежий образ и новый контейнер. docker-compose, SECRET_KEY и порт остаются —"
+  echo "нода останется в панели, перенастраивать ничего не нужно. Клиенты отключатся примерно на минуту."
+  ask "Переустановить? [y/N]"; read -r out; [[ "$out" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  local bad=0
+  for t in "${TARGETS[@]}"; do
+    nm=$(target_name "$t")
+    out=$(run_on "$t" "$(node_reinstall_script)" 2>&1 </dev/null)
+    case "$out" in
+      *RP:REINSTALLED*) green "✔ $nm: нода переустановлена (${out##*RP:REINSTALLED })" ;;
+      *RP:NONODE*)      yel "⚠ $nm: ноды нет"; bad=1 ;;
+      *RP:PULLFAIL*)    fail "$nm: образ не скачался — нода не тронута" docker "${out#*RP:PULLFAIL}"; bad=1 ;;
+      *RP:UPFAIL*|*RP:NOTRUNNING*) fail "$nm: нода не запустилась после переустановки" container "$out"; todo "логи: docker logs --tail 30 remnanode"; bad=1 ;;
+      *)                fail "$nm: не получилось"; why_first "$out" ssh docker; bad=1 ;;
+    esac
+  done
+  return $bad
+}
+
 node_uninstall() {
   local t nm h p out np
   pick_targets "КАКУЮ НОДУ УДАЛИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }

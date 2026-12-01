@@ -51,4 +51,14 @@ out_has "домен панели превращён в IP" "PANEL=198.51.100.7" 
 out_has "домен ноды по умолчанию — домен сервера" "DOM=node1.example.com" "$o"
 o=$(printf '2222\nAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nnope.invalid\n' | run 'ip_of() { :; }; ask_node_params; echo "rc=$?"')
 out_has "домен панели не находится — понятная ошибка" "не найден в DNS" "$o"
+# v2.13: переустановка ноды
+o=$(run 'echo "${MENU_SECTIONS[0]}"'); out_has "«Установка»: группа «Переустановка» — панель и нода" "@ПЕРЕУСТАНОВКА 43 54" "$o"
+mkdir -p "$T/rn"; printf 'services:\n  remnanode:\n    image: remnawave/node:latest\n' > "$T/rn/docker-compose.yml"
+printf '#!/bin/sh\necho "docker $*" >> "%s/dcalls"\ncase "$*" in inspect*) echo running;; esac\nexit 0\n' "$T" > "$T/bin/docker" 2>/dev/null || { mkdir -p "$T/bin"; printf '#!/bin/sh\necho "docker $*" >> "%s/dcalls"\ncase "$*" in inspect*) echo running;; esac\nexit 0\n' "$T" > "$T/bin/docker"; }
+chmod +x "$T/bin/docker"
+s=$(run 'node_reinstall_script' | sed "s|for x in /opt/remnanode|for x in $T/rn|")
+check "скрипт переустановки ноды без ошибок" 'bash -n <<< "$s"'
+o=$(PATH="$T/bin:$PATH" bash <<< "$s" 2>&1); out_has "нода переустановлена" "RP:REINSTALLED $T/rn" "$o"
+check "порядок: сначала скачать образ, потом пересоздать" '[ "$(grep -n "compose -f docker-compose.yml pull" "$T/dcalls" | cut -d: -f1)" -lt "$(grep -n "down --rmi all" "$T/dcalls" | cut -d: -f1)" ]'
+check "compose сохранён в копию" '[ -f "$T/rn/docker-compose.yml.bak-reinstall" ]'
 finish

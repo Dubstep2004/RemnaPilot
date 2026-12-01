@@ -306,6 +306,14 @@ check "сертификат виден внутри ноды" 'docker exec remna
 check "хук продления перезапускает ноду" '[[ -x /etc/letsencrypt/renewal-hooks/deploy/restart-remnanode.sh ]] && grep -q "docker compose restart remnanode" /etc/letsencrypt/renewal-hooks/deploy/restart-remnanode.sh'
 check "нода работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnanode 2>/dev/null)" == running ]]'
 
+sec "v2.13: переустановка ноды"
+out=$(printf '1\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); noerr "переустановка ноды" "$out"
+has "нода переустановлена" "нода переустановлена" "$out"
+check "нода работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnanode 2>/dev/null)" == running ]]'
+check "настройки сохранились (сертификат и NET_ADMIN в compose)" 'grep -q "cert.pem:ro" /opt/remnanode/docker-compose.yml && grep -q NET_ADMIN /opt/remnanode/docker-compose.yml'
+for i in $(seq 1 20); do st=$(fn 'api GET /api/nodes >/dev/null; echo "$API_OUT"' | python3 -c 'import json,sys; print(" ".join(n["name"]+":"+str(n["isConnected"]) for n in json.load(sys.stdin)["response"]))'); grep -q "local:True" <<< "$st" && break; sleep 3; done
+check "панель снова видит ноду" 'grep -q "local:True" <<< "$st"'
+
 sec "v2.9: готовые профили Xray — всё в одном (Reality + XHTTP + Hysteria2)"
 # SNI по умолчанию, домен ноды, порты 10443/18443 (443/tcp занят nginx панели), UDP 443; все ноды; хосты на домен ноды; порты не открывать
 out=$(printf '\n%s\n10443\n18443\n\na\n\nn\n' "$HD" | fn 'apply_ui; xt_create combo; echo "rc=$?"'); noerr "профиль всё в одном" "$out"
@@ -367,7 +375,7 @@ check "панель работает" panel_up
 
 sec "v2.8: меню на английском — новые экраны"
 echo flat > /etc/rw/menu_mode
-for n in 2 4 5 6 22 23 24 31 32 33 34 35 36 39; do
+for n in 2 4 5 6 7 23 24 25 32 33 34 35 36 37 40; do
   o=$(printf '%s\n\n\n0\n\n0\n0\n0\n' "$n" | RP_LANG=en RP_NO_LIVE=1 TERM=xterm-256color timeout 60 script -qc "bash '$RP'" /dev/null 2>&1 | plain)
   left=$(perl -CSD -Mutf8 -ne 'print if /\p{Cyrillic}/ && !/Язык|Русский/' <<< "$o" | sort -u)
   check "пункт $n на английском" '[[ -z "$left" ]]'; [[ -n "$left" ]] && printf '%s\n' "$left" | head -5 | sed 's/^/      │ /'
