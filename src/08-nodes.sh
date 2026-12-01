@@ -263,10 +263,11 @@ EOF
 
 node_reinstall() {
   local t nm out
-  pick_targets "КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }
+  if [[ -n "${TARGETS_FORCE:-}" ]]; then TARGETS=("$TARGETS_FORCE")
+  else pick_targets "КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }; fi
   echo "Переустановка ноды: свежий образ и новый контейнер. docker-compose, SECRET_KEY и порт остаются —"
   echo "нода останется в панели, перенастраивать ничего не нужно. Клиенты отключатся примерно на минуту."
-  ask "Переустановить? [y/N]"; read -r out; [[ "$out" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  if [[ -z "${NR_YES:-}" ]]; then ask "Переустановить? [y/N]"; read -r out; [[ "$out" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }; fi
   local bad=0
   for t in "${TARGETS[@]}"; do
     nm=$(target_name "$t")

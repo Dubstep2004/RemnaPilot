@@ -54,7 +54,7 @@ set -o pipefail
 export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # cron даёт урезанный PATH
 RP_NAME="RemnaPilot"
 RP_CANCEL=10        # код «отменено пользователем»: не успех и не ошибка (журнал пишет «отменено»)
-RP_VERSION="2.13"
+RP_VERSION="2.14"
 CERT_METHOD="${CERT_METHOD:-}"
 STOPPED_CT=(); STOPPED_SVC=(); FW_OPENED=()
 
@@ -2062,10 +2062,11 @@ EOF
 
 node_reinstall() {
   local t nm out
-  pick_targets "КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }
+  if [[ -n "${TARGETS_FORCE:-}" ]]; then TARGETS=("$TARGETS_FORCE")
+  else pick_targets "КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }; fi
   echo "Переустановка ноды: свежий образ и новый контейнер. docker-compose, SECRET_KEY и порт остаются —"
   echo "нода останется в панели, перенастраивать ничего не нужно. Клиенты отключатся примерно на минуту."
-  ask "Переустановить? [y/N]"; read -r out; [[ "$out" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  if [[ -z "${NR_YES:-}" ]]; then ask "Переустановить? [y/N]"; read -r out; [[ "$out" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }; fi
   local bad=0
   for t in "${TARGETS[@]}"; do
     nm=$(target_name "$t")
@@ -2310,7 +2311,74 @@ pi_ask_domain() { # подсказка, переменная; пустой вв�
   done
 }
 
-panel_install() {
+pi_web_up() { # nginx|caddy, домен панели, домен подписки (пусто — на домене панели), каталог панели — веб-сервер с сертификатом
+  local web="$1" panel="$2" sub="$3" dir="$4" out k; PI_LE=1
+  mkdir -p "$dir/$web"
+  if [[ "$web" == caddy ]]; then
+    step "Запускаю Caddy"
+    pi_caddyfile "$panel" "$sub" > "$dir/caddy/Caddyfile"
+    pi_caddy_compose > "$dir/caddy/docker-compose.yml"
+    fw_allow_perm 80; fw_allow_perm 443                       # Caddy продлевает сертификат сам, через 80/443
+    out=$(cd "$dir/caddy" && docker compose up -d 2>&1) || { fail "Caddy не запустился" docker "$out"; return 1; }
+    wait_healthy caddy 30 || { fail "Caddy не запустился" container "$(docker logs --tail 30 caddy 2>&1)"; return 1; }
+
+    step "Жду, пока Caddy выпустит сертификат"
+    for k in $(seq 1 30); do
+      curl -s -o /dev/null --max-time 5 --resolve "$panel:443:127.0.0.1" "https://$panel/" && break
+      sleep 2
+    done
+    if curl -s -o /dev/null --max-time 5 --resolve "$panel:443:127.0.0.1" "https://$panel/"; then green "✔ Сертификат выпущен"
+    else
+      PI_LE=0
+      yel "⚠ Caddy пока не выпустил сертификат — обычно домен не указывает на сервер или закрыт порт 80/443."
+      todo "проверь A-запись домена и порты у хостера" "логи Caddy: docker logs --tail 30 caddy" "Caddy будет пробовать сам — перезапускать ничего не нужно"
+    fi
+  else
+    step "Запускаю nginx (пока с временным сертификатом)"
+    pi_nginx_conf "$panel" "$sub" > "$dir/nginx/nginx.conf"
+    pi_nginx_compose > "$dir/nginx/docker-compose.yml"
+    # временный самоподписанный сертификат: nginx нужен запущенным, чтобы acme.sh мог его перезагрузить
+    out=$(openssl req -x509 -nodes -newkey rsa:2048 -days 7 -subj "/CN=$panel" \
+            -keyout "$dir/nginx/privkey.key" -out "$dir/nginx/fullchain.pem" 2>&1) \
+      || { fail "Временный сертификат не создался" "" ""; log_tail "$out"; return 1; }
+    chmod 600 "$dir/nginx/privkey.key"
+    out=$(cd "$dir/nginx" && docker compose up -d 2>&1) || { fail "nginx не запустился" docker "$out"; return 1; }
+    wait_healthy remnawave-nginx 30 || { fail "nginx не запустился" container "$(docker logs --tail 30 remnawave-nginx 2>&1)"; return 1; }
+    fw_allow_perm 443                                         # порт 80 для продления откроется сам, на время
+
+    step "Выпускаю сертификат Let's Encrypt"
+    if ! CERT_EXTRA="$sub" issue_cert "$panel"; then
+      PI_LE=0
+      yel "⚠ Сертификат Let's Encrypt не выпущен — панель открывается, но браузер предупредит о небезопасном сертификате."
+      todo "выпусти его позже: Панель → Сертификаты → 2"
+    fi
+
+  fi
+
+  return 0
+}
+
+PI_ADMIN_FILE="/root/remnawave-admin.txt"
+
+pi_admin_create() { # домен панели → суперадмин со случайным логином и паролем, API-токен для RemnaPilot
+  local u p jwt t
+  need_py || return 1
+  u="admin$(openssl rand -hex 3)"
+  p="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 26)Rp7"
+  API_TOKEN="" api POST /api/auth/register "{\"username\":\"$u\",\"password\":\"$p\"}" || { PI_ADMIN_ERR=$(api_msg); return 1; }
+  jwt=$(jget 'j["response"]["accessToken"]' <<< "$API_OUT")
+  ( umask 077; printf 'Панель Remnawave: https://%s\nЛогин: %s\nПароль: %s\n' "$1" "$u" "$p" > "$PI_ADMIN_FILE" )
+  PI_ADMIN_U="$u"; PI_ADMIN_P="$p"
+  if API_TOKEN="$jwt" api POST /api/tokens '{"name":"RemnaPilot","expiresInDays":3650}' \
+     || API_TOKEN="$jwt" api POST /api/tokens '{"tokenName":"RemnaPilot","tokenDescription":"RemnaPilot"}'; then
+    t=$(jget 'j["response"]["token"]' <<< "$API_OUT")
+    [[ -n "$t" ]] && { mkdir -p /etc/rw; ( umask 077; printf '%s\n' "$t" > "$API_CONF" ); }
+  fi
+  return 0
+}
+
+panel_install() { # [sub] — со страницей подписки на своём домене
+  local with_sp=0; [[ "${1:-}" == sub ]] && with_sp=1
   local panel sub sub_env out pw k ok=1 code web dir="$RW_DIR"
   if [[ -f "$dir/.env" ]] || docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
     fail "Панель уже установлена"; cause "уже есть .env или контейнер remnawave ($dir)"
@@ -2321,8 +2389,13 @@ panel_install() {
   echo
   pi_ask_domain "Домен панели (например panel.example.com)" panel || { echo "  Отменено."; return $RP_CANCEL; }
   echo "  Ссылки подписки можно отдавать с домена панели или с отдельного домена."
-  pi_ask_domain "Домен подписки (Enter — тот же, что у панели: $panel/api/sub)" sub 1 || return $RP_CANCEL
-  [[ "$sub" == "$panel" ]] && sub=""
+  if (( with_sp )); then
+    pi_ask_domain "Домен страницы подписки (например sub.example.com)" sub || { echo "  Отменено."; return $RP_CANCEL; }
+    [[ "$sub" == "$panel" ]] && { fail "Странице подписки нужен свой домен, не домен панели"; return 1; }
+  else
+    pi_ask_domain "Домен подписки (Enter — тот же, что у панели: $panel/api/sub)" sub 1 || return $RP_CANCEL
+    [[ "$sub" == "$panel" ]] && sub=""
+  fi
   DNS_WARN=""; check_dns "$panel"; [[ -n "$sub" ]] && check_dns "$sub"
   dns_confirm || { echo "  Отменено."; return $RP_CANCEL; }
   echo
@@ -2332,7 +2405,7 @@ panel_install() {
   ask "Выберите веб-сервер [1]"; read -r web
   case "${web:-1}" in 1) web=nginx ;; 2) web=caddy ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
 
-  steps 6
+  steps $(( 7 + with_sp ))
   step "Проверяю сервер: Docker, порты"
   if ! command -v docker >/dev/null; then
     info "Устанавливаю Docker (get.docker.com)..."
@@ -2369,59 +2442,33 @@ panel_install() {
   wait_healthy remnawave 180 || { fail "Панель не запустилась" container "$(docker logs --tail 60 remnawave 2>&1)"; steps_done; return 1; }
   green "✔ Панель и база работают"
 
-  local le=1
-  if [[ "$web" == caddy ]]; then
-    step "Запускаю Caddy"
-    pi_caddyfile "$panel" "$sub" > "$dir/caddy/Caddyfile"
-    pi_caddy_compose > "$dir/caddy/docker-compose.yml"
-    fw_allow_perm 80; fw_allow_perm 443                       # Caddy продлевает сертификат сам, через 80/443
-    out=$(cd "$dir/caddy" && docker compose up -d 2>&1) || { fail "Caddy не запустился" docker "$out"; steps_done; return 1; }
-    wait_healthy caddy 30 || { fail "Caddy не запустился" container "$(docker logs --tail 30 caddy 2>&1)"; steps_done; return 1; }
+  step "Создаю администратора панели"
+  PI_ADMIN_U=""
+  if pi_admin_create "$panel"; then green "✔ Администратор создан, логин и пароль — в конце установки и в $PI_ADMIN_FILE"
+  else yel "⚠ Администратора создать не удалось (${PI_ADMIN_ERR:-нет ответа}) — создашь при первом входе в панель"; fi
 
-    step "Жду, пока Caddy выпустит сертификат"
-    for k in $(seq 1 30); do
-      curl -s -o /dev/null --max-time 5 --resolve "$panel:443:127.0.0.1" "https://$panel/" && break
-      sleep 2
-    done
-    if curl -s -o /dev/null --max-time 5 --resolve "$panel:443:127.0.0.1" "https://$panel/"; then green "✔ Сертификат выпущен"
-    else
-      le=0
-      yel "⚠ Caddy пока не выпустил сертификат — обычно домен не указывает на сервер или закрыт порт 80/443."
-      todo "проверь A-запись домена и порты у хостера" "логи Caddy: docker logs --tail 30 caddy" "Caddy будет пробовать сам — перезапускать ничего не нужно"
-    fi
-  else
-    step "Запускаю nginx (пока с временным сертификатом)"
-    pi_nginx_conf "$panel" "$sub" > "$dir/nginx/nginx.conf"
-    pi_nginx_compose > "$dir/nginx/docker-compose.yml"
-    # временный самоподписанный сертификат: nginx нужен запущенным, чтобы acme.sh мог его перезагрузить
-    out=$(openssl req -x509 -nodes -newkey rsa:2048 -days 7 -subj "/CN=$panel" \
-            -keyout "$dir/nginx/privkey.key" -out "$dir/nginx/fullchain.pem" 2>&1) \
-      || { fail "Временный сертификат не создался" "" ""; log_tail "$out"; steps_done; return 1; }
-    chmod 600 "$dir/nginx/privkey.key"
-    out=$(cd "$dir/nginx" && docker compose up -d 2>&1) || { fail "nginx не запустился" docker "$out"; steps_done; return 1; }
-    wait_healthy remnawave-nginx 30 || { fail "nginx не запустился" container "$(docker logs --tail 30 remnawave-nginx 2>&1)"; steps_done; return 1; }
-    fw_allow_perm 443                                         # порт 80 для продления откроется сам, на время
-
-    step "Выпускаю сертификат Let's Encrypt"
-    if ! CERT_EXTRA="$sub" issue_cert "$panel"; then
-      le=0
-      yel "⚠ Сертификат Let's Encrypt не выпущен — панель открывается, но браузер предупредит о небезопасном сертификате."
-      todo "выпусти его позже: Панель → Сертификаты → 2"
-    fi
-
-  fi
+  pi_web_up "$web" "$panel" "$sub" "$dir" || { steps_done; return 1; }
 
   step "Проверяю, что панель открывается"
   code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$panel:443:127.0.0.1" "https://$panel/")
   if [[ "$code" =~ ^[23] ]]; then green "✔ https://$panel отвечает (HTTP $code)"
   else yel "⚠ https://$panel ответил HTTP ${code:-нет ответа} — проверь логи: Панель → Логи"; fi
+  if (( with_sp )); then
+    step "Ставлю страницу подписки"
+    printf '\n' | subpage_install >/dev/null 2>&1 && green "✔ Страница подписки: https://$sub" \
+      || yel "⚠ Страница подписки не встала — поставь потом: Установка → Страница подписки"
+  fi
   steps_done "Установка панели"
   echo
   green "Панель:   https://$panel"
   green "Подписка: https://$sub_env/…"
-  echo "  Открой панель в браузере и создай администратора — первый вход регистрирует его."
+  if [[ -n "$PI_ADMIN_U" ]]; then
+    bold "  Логин:  $PI_ADMIN_U"
+    bold "  Пароль: $PI_ADMIN_P"
+    echo "  Сохранено в $PI_ADMIN_FILE (только root). Пароль можно сменить в панели."
+  else echo "  Открой панель в браузере и создай администратора — первый вход регистрирует его."; fi
   echo "  Дальше: Установка → Установка и обновление нод — поставить ноду; Защита → Firewall — закрыть лишние порты."
-  (( le )) || return 1
+  (( PI_LE )) || return 1
 }
 
 # ---------- удаление панели ----------
@@ -2475,11 +2522,12 @@ panel_uninstall() {
 
   step "Удаляю каталог панели"
   rm -rf "${dir:?}"
+  rm -f "$API_CONF" "$PI_ADMIN_FILE"   # токен и пароль админа от удалённой панели больше не нужны
   if [[ "$(bk_get SCHED off)" != off ]]; then bk_set SCHED off; bk_install_cron; info "Автобэкап выключен — бэкапить больше нечего"; fi
   steps_done "Удаление панели"
   green "✔ Панель удалена."
   echo "  Бэкап: $bk"
-  echo "  Вернуть на этом или другом сервере: Установка → Установить панель,"
+  echo "  Вернуть на этом или другом сервере: Установка → Только панель,"
   echo "  затем распакуй архив в $dir/backups и выбери дамп: Панель → Восстановить из дампа."
 }
 # ---------- API панели ----------
@@ -2669,6 +2717,14 @@ sp_status() {
   box_bottom
 }
 
+sp_retarget() { # домен подписки → направить его блок в nginx/Caddy на страницу подписки
+  if [[ "$PROXY_KIND" == nginx ]]; then
+    block_edit "$PROXY_FILE" "$1" 's{proxy_pass\s+[^;]+;}{proxy_pass http://'"$SP_CT"':3010;}g; s{^\s*rewrite\s+[^\n]*api/sub[^\n]*\n}{}mg'
+  else
+    block_edit "$PROXY_FILE" "$1" 's{^\s*rewrite\s+\*\s+/api/sub\{uri\}\s*\n}{}mg; s{reverse_proxy\s+(\*\s+)?\S+}{reverse_proxy * http://'"$SP_CT"':3010}g'
+  fi
+}
+
 subpage_install() {
   need_panel || return 1; need_proxy || return 1
   local panel cur dom new_block=0 d tok out bk c k host_c host_k doms
@@ -2714,13 +2770,13 @@ subpage_install() {
     else
       ! nginx_blocks | awk -F'\t' -v d="$dom" -v p="$panel" '{n=" "$3" "; if (index(n," "d" ") && index(n," "p" ")) f=1} END{exit !f}' \
         || { fail "Домен подписки в одном блоке nginx с панелью"; todo "раздели их: Домены → Сменить домены"; steps_done; return 1; }
-      block_edit "$PROXY_FILE" "$dom" 's{proxy_pass\s+[^;]+;}{proxy_pass http://'"$SP_CT"':3010;}g; s{^\s*rewrite\s+[^\n]*api/sub[^\n]*\n}{}mg'
+      sp_retarget "$dom"
     fi
   else
     if (( new_block )); then
       printf '\nhttps://%s {\n    encode gzip zstd\n    reverse_proxy * http://%s:3010\n}\n' "$dom" "$SP_CT" >> "$PROXY_FILE"
     else
-      block_edit "$PROXY_FILE" "$dom" 's{^\s*rewrite\s+\*\s+/api/sub\{uri\}\s*\n}{}mg; s{reverse_proxy\s+(\*\s+)?\S+}{reverse_proxy * http://'"$SP_CT"':3010}g'
+      sp_retarget "$dom"
     fi
   fi
   proxy_apply "$bk" || { steps_done; return 1; }
@@ -2788,9 +2844,25 @@ panel_reinstall() {
   echo "Переустановка: свежие образы и контейнеры, база создаётся заново и заполняется из бэкапа."
   echo "Помогает, когда панель сломалась после обновления, ручных правок или сбоя диска."
   green "Сохранится: пользователи, ноды, хосты, настройки (из бэкапа), .env, домены, сертификаты, nginx/Caddy."
+  local cur="" new="" panel sub
+  if proxy_find && [[ "$PROXY_FILE" == "$dir/nginx/"* || "$PROXY_FILE" == "$dir/caddy/"* ]]; then
+    cur="$PROXY_KIND"; local other; [[ "$cur" == nginx ]] && other=caddy || other=nginx
+    section "ВЕБ-СЕРВЕР"
+    item 1 "Оставить $( [[ $cur == nginx ]] && echo Nginx || echo Caddy)" "как сейчас"
+    item 2 "Поставить $( [[ $other == nginx ]] && echo Nginx || echo Caddy)" "$( [[ $other == nginx ]] && echo "сертификат через acme.sh" || echo "сам выпускает и продлевает сертификат")"
+    ask "Веб-сервер [1]"; read -r a
+    case "${a:-1}" in 1) ;; 2) new="$other" ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+  elif [[ -n "$PROXY_KIND" ]]; then
+    info "Веб-сервер панели установлен не по схеме RemnaPilot — оставляю его как есть."
+  fi
   ask "Переустановить панель? [y/N]"; read -r a; [[ "$a" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  local acc_was=0 bf_was=0 sp_was=0
+  if [[ -n "$new" ]]; then
+    acc_on && acc_was=1; bf_on && bf_was=1; sp_installed && sp_was=1
+    panel=$(detect_old); sub=$(sub_host); [[ "$sub" == "$panel" ]] && sub=""
+  fi
 
-  steps 5
+  steps $( [[ -n "$new" ]] && echo 6 || echo 5 )
   step "Бэкап базы и настроек"
   backup_db reinstall >/dev/null 2>&1 || { fail "Бэкап базы не получился — без него переустанавливать нельзя" db "$BK_ERR"; steps_done; return 1; }
   f=$(ls -1t "$dir"/backups/db-*-reinstall.sql.gz 2>/dev/null | head -1)
@@ -2812,8 +2884,25 @@ panel_reinstall() {
   RESTORE_FILE="$f" RESTORE_YES=1 restore_db >/dev/null 2>&1 \
     || { fail "Данные не вернулись из бэкапа"; todo "повтори вручную: Панель → Восстановить из дампа → ${f##*/}"; steps_done; return 1; }
 
+  if [[ -n "$new" ]]; then
+    step "Меняю веб-сервер: $cur → $new"
+    if (( bf_was )); then rm -f "$F2B_JAIL" "$F2B_FILTER"; command -v fail2ban-client >/dev/null && fail2ban-client reload >/dev/null 2>&1; fi
+    out=$(cd "$dir/$cur" && docker compose down --rmi all --remove-orphans 2>&1) || log_tail "$out" 3
+    mv "$dir/$cur" "$keep/$cur"
+    info "Старый $cur сохранён: $keep/$cur"
+  fi
+
   step "Запускаю веб-сервер и проверяю"
   stack_up >/dev/null 2>&1
+  if [[ -n "$new" ]]; then
+    pi_web_up "$new" "$panel" "$sub" "$dir" || { todo "вернуть прежний: перенеси $keep/$cur обратно в $dir и запусти docker compose up -d"; steps_done; return 1; }
+    proxy_find
+    if (( sp_was )) && [[ -n "$sub" ]]; then
+      local bk; bk=$(proxy_backup subpage); sp_retarget "$(sub_host)"; proxy_apply "$bk" && green "✔ Страница подписки подключена к $new"
+    fi
+    (( acc_was )) && { acc_apply >/dev/null && green "✔ Закрытый вход в панель перенесён в $new"; }
+    (( bf_was )) && { bf_enable >/dev/null 2>&1 && green "✔ Защита от перебора пароля перенесена в $new" || yel "⚠ Защиту от перебора включи заново: Защита → Защита от перебора пароля"; }
+  fi
   wait_healthy remnawave 120 || { fail "Панель не запустилась после восстановления" container "$(docker logs --tail 60 remnawave 2>&1)"; steps_done; return 1; }
   local code; code=$(panel_code)
   steps_done "Переустановка панели"
@@ -4255,7 +4344,7 @@ net_gw() { docker network inspect remnawave-network -f '{{range .IPAM.Config}}{{
 
 panel_node_local() {
   need_panel || return 1
-  if node_dir >/dev/null 2>&1; then fail "Нода на этом сервере уже стоит ($(node_dir))"; todo "обновить: Панель → Обновления" "удалить: Установка → Установка и обновление нод → Удалить ноду"; return 1; fi
+  if node_dir >/dev/null 2>&1; then fail "Нода на этом сервере уже стоит ($(node_dir))"; todo "обновить: Панель → Обновления" "удалить: Установка → Удалить ноду"; return 1; fi
   local port gw sub key profs n pick puuid pname ports inb name body uuid i st web443 log
   gw=$(net_gw Gateway); sub=$(net_gw Subnet)
   [[ -n "$gw" ]] || { fail "Не нашёл docker-сеть remnawave-network"; cause "панель запущена не по инструкции docs.rw"; return 1; }
@@ -4510,9 +4599,10 @@ SS_DIR="/opt/selfsteal"
 selfsteal_script() { # домен, порт
   cat <<EOF
 command -v docker >/dev/null 2>&1 || { echo "RP:NODOCKER"; exit 3; }
-if [ ! -f $SS_DIR/Caddyfile ] && ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
-if [ ! -f $SS_DIR/Caddyfile ] && ss -ltnH 'sport = :$2' | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
-mkdir -p $SS_DIR/html && cd $SS_DIR
+[ -f $SS_DIR/docker-compose.yml ] && (cd $SS_DIR && docker compose down >/dev/null 2>&1); rm -f $SS_DIR/nginx.conf
+if ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
+if ss -ltnH 'sport = :$2' | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
+mkdir -p $SS_DIR/html && cd $SS_DIR && echo "$1" > domain && echo caddy > web
 cat > Caddyfile <<'CF'
 # Создано RemnaPilot: сайт для маскировки Reality (selfsteal). Слушает только 127.0.0.1:$2.
 {
@@ -4569,7 +4659,89 @@ docker ps --filter name=^selfsteal\$ --format 'RP:STATUS {{.Status}}'
 EOF
 }
 
-selfsteal_rm_script() { echo "cd $SS_DIR 2>/dev/null && docker compose down -v --rmi all >/dev/null 2>&1; rm -rf $SS_DIR; echo RP:REMOVED"; }
+selfsteal_rm_script() { echo "cd $SS_DIR 2>/dev/null && docker compose down -v --rmi all >/dev/null 2>&1; rm -rf $SS_DIR /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh; echo RP:REMOVED"; }
+
+selfsteal_nginx_script() { # домен, порт — selfsteal на nginx: сертификат certbot (webroot), сайт только на 127.0.0.1:порт
+  cat <<EOF
+D="$1"; P="$2"; S=$SS_DIR; L="/etc/letsencrypt/live/\$D"
+command -v docker >/dev/null 2>&1 || { echo "RP:NODOCKER"; exit 3; }
+[ -f \$S/docker-compose.yml ] && (cd \$S && docker compose down >/dev/null 2>&1); rm -f \$S/Caddyfile
+if ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
+if ss -ltnH "sport = :\$P" | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
+mkdir -p \$S/html \$S/acme \$S/ssl && cd \$S && echo "\$D" > domain && echo nginx > web
+cat > nginx.conf <<NG
+# Создано RemnaPilot: сайт для маскировки Reality (selfsteal) на nginx. Сайт слушает только 127.0.0.1:\$P.
+user nginx;
+worker_processes auto;
+events { worker_connections 1024; }
+http {
+    include /etc/nginx/mime.types;
+    sendfile on;
+    server_tokens off;
+    server {
+        listen 80;
+        server_name \$D;
+        location /.well-known/acme-challenge/ { root /var/www/acme; }
+        location / { return 301 https://\\\$host\\\$request_uri; }
+    }
+    server {
+        listen 127.0.0.1:\$P ssl;
+        http2 on;
+        server_name \$D;
+        ssl_certificate /etc/rp-ssl/fullchain.pem;
+        ssl_certificate_key /etc/rp-ssl/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        root /usr/share/nginx/html;
+        index index.html;
+    }
+}
+NG
+cat > docker-compose.yml <<'YML'
+services:
+  selfsteal:
+    image: nginx:1.30
+    container_name: selfsteal
+    hostname: selfsteal
+    restart: always
+    network_mode: host
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./html:/usr/share/nginx/html:ro
+      - ./acme:/var/www/acme:ro
+      - ./ssl:/etc/rp-ssl:ro
+YML
+[ -f html/index.html ] || echo "<!doctype html><title>\$D</title><h1>\$D</h1>" > html/index.html
+# сертификат: уже есть — берём его, нет — временный самоподписанный, пока certbot не выпустит настоящий
+if [ -s "\$L/fullchain.pem" ]; then cp -L "\$L/fullchain.pem" "\$L/privkey.pem" ssl/
+else openssl req -x509 -nodes -newkey rsa:2048 -days 3 -subj "/CN=\$D" -keyout ssl/privkey.pem -out ssl/fullchain.pem >/dev/null 2>&1; fi
+chmod 644 ssl/fullchain.pem; chmod 640 ssl/privkey.pem; chgrp 101 ssl/privkey.pem 2>/dev/null || chmod 644 ssl/privkey.pem
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then ufw allow 80/tcp >/dev/null && echo "RP:UFW80"; fi
+docker compose up -d >/tmp/rp-ss.log 2>&1 || { echo "RP:UPFAIL"; tail -5 /tmp/rp-ss.log; exit 5; }
+sleep 2
+docker exec selfsteal nginx -t >/dev/null 2>&1 && echo "RP:VALID" || { echo "RP:INVALID"; docker exec selfsteal nginx -t 2>&1 | tail -3; exit 6; }
+# продление: certbot кладёт новый сертификат, хук копирует его и перезагружает nginx
+mkdir -p /etc/letsencrypt/renewal-hooks/deploy
+printf '#!/bin/sh\n# RemnaPilot: новый сертификат selfsteal (nginx)\n[ "\$RENEWED_LINEAGE" = "%s" ] || exit 0\ncp -L "%s/fullchain.pem" "%s/privkey.pem" %s/ssl/ && chmod 644 %s/ssl/fullchain.pem && chgrp 101 %s/ssl/privkey.pem 2>/dev/null; chmod 640 %s/ssl/privkey.pem; docker exec selfsteal nginx -s reload\n' "\$L" "\$L" "\$L" "\$S" "\$S" "\$S" "\$S" > /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh
+chmod +x /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh
+if ! command -v certbot >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot >/tmp/rp-certbot.log 2>&1
+  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q certbot >/tmp/rp-certbot.log 2>&1; else yum install -y -q certbot >/tmp/rp-certbot.log 2>&1; fi
+fi
+command -v certbot >/dev/null 2>&1 || { echo "RP:NOCERTBOT"; exit 0; }
+R=/etc/letsencrypt/renewal/\$D.conf
+if [ -f "\$R" ] && grep -q 'authenticator = standalone' "\$R"; then
+  # сертификат выпускали с портом 80 (Hysteria2) — теперь 80 занят nginx, продлеваем через webroot
+  sed -i "s|^authenticator = standalone|authenticator = webroot\nwebroot_path = \$S/acme,|" "\$R"
+  grep -q '^\[\[webroot_map\]\]' "\$R" || printf '[[webroot_map]]\n%s = %s/acme\n' "\$D" "\$S" >> "\$R"
+  echo "RP:RENEW_WEBROOT"
+fi
+if [ -s "\$L/fullchain.pem" ] && openssl x509 -checkend 86400 -noout -in "\$L/fullchain.pem" >/dev/null 2>&1; then echo "RP:CERT"; exit 0; fi
+if certbot certonly --webroot -w \$S/acme -d "\$D" --non-interactive --agree-tos --register-unsafely-without-email >/tmp/rp-certbot.log 2>&1; then
+  cp -L "\$L/fullchain.pem" "\$L/privkey.pem" ssl/ && chgrp 101 ssl/privkey.pem 2>/dev/null; chmod 640 ssl/privkey.pem
+  docker exec selfsteal nginx -s reload >/dev/null 2>&1 && echo "RP:CERT"
+else echo "RP:CERT_FAIL"; tail -5 /tmp/rp-certbot.log; fi
+EOF
+}
 
 reality_snippet() { # домен, порт
   cat <<EOF
@@ -4626,11 +4798,16 @@ reality_apply() { # SNI, target (127.0.0.1:порт для selfsteal или до
 }
 
 selfsteal_install() {
-  local dom port out t
+  local dom port out inst t web W
   PT_LOCAL=1 pick_targets "КУДА СТАВИТЬ SELFSTEAL (на сервер с нодой)" || { echo "  Отменено."; return $RP_CANCEL; }
   (( ${#TARGETS[@]} == 1 )) || { fail "Selfsteal ставится на одну ноду за раз"; return 1; }
   t="${TARGETS[0]}"
-  echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 (Caddy получает по нему сертификат)."
+  section "ВЕБ-СЕРВЕР"
+  item 1 "Caddy" "сам выпускает и продлевает сертификат"
+  item 2 "Nginx" "сертификат через certbot, продление само"
+  ask "Веб-сервер [1]"; read -r web
+  case "${web:-1}" in 1) web=caddy; W=Caddy ;; 2) web=nginx; W=Nginx ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+  echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 ($W получает по нему сертификат)."
   pi_ask_domain "Домен ноды (например de.example.com)" dom || { echo "  Отменено."; return $RP_CANCEL; }
   ask "Внутренний порт сайта [9443]"; read -r port; port="${port:-9443}"
   [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
@@ -4639,24 +4816,29 @@ selfsteal_install() {
 
   steps 3
   local tn; tn=$(target_name "$t")
-  step "Ставлю Caddy с сайтом на $tn"
-  out=$(run_on "$t" "$(selfsteal_script "$dom" "$port")" 2>&1)
+  step "Ставлю $W с сайтом на $tn"
+  if [[ "$web" == nginx ]]; then out=$(run_on "$t" "$(selfsteal_nginx_script "$dom" "$port")" 2>&1 </dev/null)
+  else out=$(run_on "$t" "$(selfsteal_script "$dom" "$port")" 2>&1 </dev/null); fi
+  inst="$out"
   case "$out" in
     *RP:NODOCKER*) fail "На сервере нет Docker"; todo "сначала поставь ноду: Установка → Установка и обновление нод"; steps_done; return 1 ;;
-    *RP:BUSY80*)   fail "Порт 80 занят: ${out##*RP:BUSY80 }"; cause "Caddy нужен порт 80, чтобы получить сертификат"; todo "освободи порт 80 на ноде"; steps_done; return 1 ;;
+    *RP:BUSY80*)   fail "Порт 80 занят: ${out##*RP:BUSY80 }"; cause "$W нужен порт 80, чтобы получить сертификат"; todo "освободи порт 80 на ноде"; steps_done; return 1 ;;
     *RP:BUSYPORT*) fail "Порт $port занят"; todo "выбери другой внутренний порт"; steps_done; return 1 ;;
   esac
-  [[ "$out" == *RP:VALID* ]] || { fail "Caddy не запустился" docker "$out"; steps_done; return 1; }
-  [[ "$out" == *RP:UFW80* ]] && info "Открыл 80/tcp в ufw — нужен Caddy для продления сертификата"
-  green "✔ Caddy работает: https://$dom → 127.0.0.1:$port"
+  [[ "$out" == *RP:VALID* ]] || { fail "$W не запустился" docker "$out"; steps_done; return 1; }
+  [[ "$out" == *RP:UFW80* ]] && info "Открыл 80/tcp в ufw — нужен $W для продления сертификата"
+  [[ "$out" == *RP:RENEW_WEBROOT* ]] && info "Сертификат домена уже был (Hysteria2) — продление переключил на nginx (webroot), порт 80 больше не нужен свободным"
+  green "✔ $W работает: https://$dom → 127.0.0.1:$port"
   out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
   local kn; kn=$(ss_label)
   [[ "$out" == *RP:SITE_OK* ]] && green "✔ Сайт-заглушка: $kn" || yel "⚠ Сайт-заглушка не записался — осталась простая страница"
 
   step "Проверяю сертификат"
-  if [[ "$out" == *RP:CERT* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
+  if [[ "$inst" == *RP:CERT* && "$inst" != *RP:CERT_FAIL* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
   else yel "⚠ Сертификат пока не выпущен — обычно A-запись не указывает на ноду или порт 80 закрыт у хостера."
-       todo "Caddy будет пробовать сам; логи: docker logs --tail 30 selfsteal"; fi
+       if [[ "$web" == caddy ]]; then todo "Caddy будет пробовать сам; логи: docker logs --tail 30 selfsteal"
+       else todo "сайт пока с временным сертификатом; когда A-запись заработает — запусти установку selfsteal ещё раз"; fi
+  fi
 
   step "Настройки Reality"
   if [[ -f "$RW_DIR/.env" ]] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
@@ -4683,7 +4865,10 @@ selfsteal_menu() {
     screen "Selfsteal для Reality"; echo
     st=$(docker ps -a --filter name=^selfsteal$ --format '{{.Status}}' 2>/dev/null)
     box_top
-    if [[ -n "$st" ]]; then box_line "$(dot ok) $(padr "Этот сервер" 12)$(grep -m1 -oE '^https://[^ ]+' "$SS_DIR/Caddyfile" 2>/dev/null | sed 's|https://||') · $st"
+    if [[ -n "$st" ]]; then
+      local sd sw; sd=$(cat "$SS_DIR/domain" 2>/dev/null || grep -m1 -oE '^https://[^ ]+' "$SS_DIR/Caddyfile" 2>/dev/null | sed 's|https://||')
+      sw=$(cat "$SS_DIR/web" 2>/dev/null || echo caddy)
+      box_line "$(dot ok) $(padr "Этот сервер" 12)$sd · $sw · $st"
     else box_line "$(dot warn) $(padr "Этот сервер" 12)${C0}не установлен"; fi
     box_bottom
     echo "  Reality маскируется под твой собственный сайт на домене ноды, а не под чужой."
@@ -4763,6 +4948,91 @@ ipv6_menu() {
       0|q|"") return ;;
     esac
   done
+}
+
+# ---------- добавить ноду в панель: установка по SSH + регистрация через API ----------
+pn_pick_profile() { # → PN_PUUID PN_PNAME PN_INB PN_PORTS; 0 — выбран
+  local profs n pick i name
+  api GET /api/config-profiles || { fail "Не получил профили конфигурации"; cause "$(api_msg)"; return 1; }
+  profs=$(jget '"\n".join(p["uuid"]+"\t"+p["name"]+"\t"+",".join(i["uuid"] for i in p.get("inbounds",[]))+"\t"+" ".join(str(i.get("port")) for i in p.get("inbounds",[])) for p in j["response"]["configProfiles"])' <<< "$API_OUT")
+  [[ -n "$profs" ]] || { fail "В панели нет профиля конфигурации"; todo "создай его: Ноды → Готовые профили Xray"; return 1; }
+  n=$(wc -l <<< "$profs")
+  if (( n > 1 )); then
+    section "ПРОФИЛЬ КОНФИГУРАЦИИ"
+    i=0; while IFS=$'\t' read -r _ name _ _; do i=$((i+1)); item $i "$name"; done <<< "$profs"
+    ask "Профиль [1]"; read -r pick; pick="${pick:-1}"
+    [[ "$pick" =~ ^[0-9]+$ ]] && (( pick >= 1 && pick <= n )) || { echo "  Отменено."; return $RP_CANCEL; }
+  else pick=1; fi
+  IFS=$'\t' read -r PN_PUUID PN_PNAME PN_INB PN_PORTS <<< "$(sed -n "${pick}p" <<< "$profs")"
+}
+
+pn_register() { # имя, адрес, порт → нода в панели, ждём подключения; PN_UUID
+  local body i st
+  body=$(N="$1" A="$2" P="$3" U="$PN_PUUID" I="$PN_INB" python3 -c 'import json,os
+print(json.dumps({"name":os.environ["N"][:30],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":"XX",
+ "configProfile":{"activeConfigProfileUuid":os.environ["U"],"activeInbounds":[x for x in os.environ["I"].split(",") if x]}}))')
+  api POST /api/nodes "$body" || { fail "Нода не добавилась в панель"; cause "$(api_msg)"; todo "добавь вручную: панель → Ноды → + , адрес $2, порт $3"; return 1; }
+  PN_UUID=$(jget 'j["response"]["uuid"]' <<< "$API_OUT")
+  green "✔ В панели: «$1» ($2:$3), профиль «$PN_PNAME»"
+  step "Жду, пока панель подключится к ноде"
+  for i in $(seq 1 20); do
+    api GET "/api/nodes/$PN_UUID" && st=$(jget 'j["response"]["isConnected"]' <<< "$API_OUT")
+    [[ "$st" == true ]] && break; sleep 3
+  done
+  if [[ "$st" == true ]]; then green "✔ Нода онлайн"
+  else st=$(jget 'j["response"].get("lastStatusMessage") or ""' <<< "$API_OUT"); yel "⚠ Панель пока не подключилась к ноде: $st"
+       todo "проверь, что порт ноды открыт для IP панели" "логи ноды: docker logs --tail 30 remnanode"; fi
+}
+
+node_add_remote() {
+  need_panel || return 1
+  api_ready || return $?
+  local host sport hh nport dom name key pip log rc addr a
+  echo "Поставлю ноду на другой сервер по SSH и сразу добавлю её в панель — SECRET_KEY копировать не нужно."
+  ask "Сервер ноды (user@IP или домен, по умолчанию root@)"; read -r host; [[ -n "$host" ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  [[ "$host" == *@* ]] || host="root@$host"; hh="${host#*@}"
+  ask "SSH-порт [22]"; read -r sport; sport="${sport:-22}"
+  [[ "$sport" =~ ^[0-9]+$ ]] || { fail "Некорректный порт: $sport"; return 1; }
+  ask "Порт ноды (NODE_PORT) [2222]"; read -r nport; nport="${nport:-2222}"
+  [[ "$nport" =~ ^[0-9]+$ ]] && (( nport > 0 && nport < 65536 )) || { fail "Некорректный порт: $nport"; return 1; }
+  local defd=""; [[ "$hh" =~ ^[0-9.]+$ || "$hh" == *:* ]] || defd="$hh"
+  ask "Домен ноды${defd:+ [$defd]} (Enter — ${defd:+этот, }без домена — по IP)"; read -r dom; dom=$(clean_domain "${dom:-$defd}")
+  [[ -z "$dom" ]] || valid_domain "$dom" || { fail "«$dom» — не похоже на домен"; return 1; }
+  name="${dom:-$hh}"; ask "Имя ноды в панели [$name]"; read -r a; name="${a:-$name}"
+  pn_pick_profile || return $?
+  pip=$(curl -4 -s --max-time 5 https://ifconfig.me)
+
+  steps 3
+  step "Ставлю ноду на $hh"
+  api GET /api/keygen; key=$(jget 'j["response"].get("secretKey") or j["response"].get("pubKey")' <<< "$API_OUT")
+  [[ -n "$key" ]] || { fail "Панель не отдала SECRET_KEY"; cause "$(api_msg)"; steps_done; return 1; }
+  log=$(mktemp)
+  node_script "$nport" "$key" "$pip" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -p "$sport" "$host" "$(ssh_target "$host")" >"$log" 2>&1
+  rc=$?
+  (( rc == 0 )) || { fail "Нода не установилась на $hh"; why_first "$(tail -c 8000 "$log")" ssh docker apt; rm -f "$log"; steps_done; return 1; }
+  rm -f "$log"; green "✔ Нода установлена, порт $nport открыт только для панели (${pip:-?})"
+  node_list_add "${name// /_}" "$host" "$sport" >/dev/null 2>&1
+
+  step "Добавляю ноду в панель"
+  addr="${dom:-$(ip_of "$hh")}"; addr="${addr:-$hh}"
+  [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
+  pn_register "$name" "$addr" "$nport" || { steps_done; return 1; }
+  steps_done "Нода в панели"
+}
+
+panel_node_install() { # «Панель + нода на одном сервере»: нет панели — сначала ставим её
+  if [[ ! -f "$RW_DIR/.env" ]]; then
+    info "Панели на этом сервере ещё нет — сначала поставлю её, потом ноду."
+    panel_install || return $?
+    echo
+  fi
+  panel_node_local
+}
+
+panel_node_reinstall() { # «Переустановить панель + ноду»
+  panel_reinstall || return $?
+  node_dir >/dev/null 2>&1 || { yel "⚠ Ноды на этом сервере нет — переустановил только панель."; return 0; }
+  echo; NR_YES=1 TARGETS_FORCE=local node_reinstall
 }
 # ---------- Hysteria2 на ноде: сертификат, NET_ADMIN, /dev/shm, 443/udp ----------
 # Как в ручной инструкции: сертификат Let's Encrypt (certbot) монтируется в контейнер ноды,
@@ -5170,7 +5440,7 @@ selfsteal_site_change() {
   kn=$(ss_label)
   for t in "${TARGETS[@]}"; do
     tn=$(target_name "$t")
-    dom=$(run_on "$t" "grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'" 2>/dev/null </dev/null)
+    dom=$(run_on "$t" "cat $SS_DIR/domain 2>/dev/null || grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'" 2>/dev/null </dev/null)
     [[ -n "$dom" ]] || { yel "⚠ $tn: selfsteal не установлен"; continue; }
     out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
     [[ "$out" == *RP:SITE_OK* ]] && green "✔ $tn: https://$dom — $kn" || { yel "⚠ $tn: не получилось"; why_first "$out" ssh; }
@@ -6248,6 +6518,15 @@ theme_swatch() { # цветные блоки темы
 
 # ---------- версия ----------
 RP_CHANGELOG=(
+  "2.14|new|Новые типы установки: Панель + нода на одном сервере (нет панели — поставит и её) · Панель + страница подписки · Только панель · Нода на этом сервере · Добавить ноду в панель · Страница подписки"
+  "2.14|new|Добавить ноду в панель: ставит ноду на другой сервер по SSH (IP или домен), сама берёт SECRET_KEY, добавляет ноду в панель с выбранным профилем и ждёт подключения"
+  "2.14|new|Администратор панели создаётся при установке сам: случайный логин и пароль показываются в конце и сохраняются в /root/remnawave-admin.txt (только root); API-токен для RemnaPilot — тоже сразу"
+  "2.14|new|Переустановка: Панель + нода · Панель · Нода · Страница подписки — в группе «Переустановка»"
+  "2.14|new|Переустановить панель: можно сменить веб-сервер — оставить текущий или поставить другой (Nginx ↔ Caddy). Домены, подписка, страница подписки, закрытый вход и защита от перебора переносятся; старый веб-сервер сохраняется в копии"
+  "2.14|new|Selfsteal на Nginx или Caddy на выбор. Nginx: сертификат через certbot, продление и перезагрузка сами, сайт только на 127.0.0.1"
+  "2.14|fix|Подсказки «куда нажать» вели на старые названия пунктов (Установить панель, Установка и обновление нод → Удалить ноду)"
+  "2.14|fix|Удалить панель: оставались API-токен RemnaPilot и файл с паролем админа от удалённой панели"
+  "2.14|fix|Selfsteal: после установки сайта-заглушки проверка сертификата всегда показывала «не выпущен»"
   "2.13|new|Переустановить ноду: Установка → Переустановить ноду. Свежий образ и новый контейнер, docker-compose, SECRET_KEY и порт сохраняются — нода остаётся в панели. Здесь или на нодах по SSH, сразу на нескольких"
   "2.13|change|Папка «Установка» разложена по группам: Установка, Переустановка (панель и нода), Удаление (нода и панель). Номера в полном списке после «Установки» сдвинулись на 1"
   "2.12|new|Сайты-заглушки для selfsteal: 12 готовых (блог, портфолио, фотограф, подкаст, кофейня, цветочная мастерская, IT-студия, онлайн-школа, лендинг приложения, документация, «скоро открытие», страница nginx) на русском или английском, список по типам, или свой сайт (.html, папка, .zip / .tar.gz). Название и тексты случайные — сайты на разных нодах не совпадают. Сменить — Ноды → Selfsteal → Сменить сайт-заглушку, без перезапуска"
@@ -6563,7 +6842,7 @@ need_compose() { # все действия используют «docker compose
 
 need_panel() {
   [[ -f "$RW_DIR/.env" ]] || { fail "Панель не найдена в $RW_DIR"; cause "нет файла $RW_DIR/.env"
-                               todo "если панель в другом месте: Прочее → Сменить каталог панели" "если её нет — установи: Установка → Установить панель"; return 1; }
+                               todo "если панель в другом месте: Прочее → Сменить каталог панели" "если её нет — установи: Установка → Только панель"; return 1; }
   command -v docker >/dev/null || { fail "Не установлен Docker"; todo "установи: curl -fsSL https://get.docker.com | sh"; return 1; }
   need_compose || return 1
   command -v perl   >/dev/null || { fail "Не установлен perl"; todo "apt install perl"; return 1; }
@@ -7038,12 +7317,12 @@ item_info() {
     33) echo "Оформление|тема · номера · логотип" ;;
     34) echo "Уведомления в Telegram|$(tg_on && echo подключено || echo выключено)" ;;
     35) echo "Удалить RemnaPilot|панель и ноды не трогаются" ;;
-    36) echo "Установить панель|Remnawave + nginx или Caddy + HTTPS" ;;
+    36) echo "Только панель|Remnawave + Nginx или Caddy + HTTPS" ;;
     37) echo "Сменить домен ноды|адрес в панели и у клиентов" ;;
     38) echo "Забыл пароль от панели|сброс через Rescue CLI" ;;
     39) echo "Удалить панель|контейнеры, база и каталог панели" ;;
     40) echo "Обновить RemnaPilot|$(lv=$(cat /etc/rw/.latest_version 2>/dev/null); ver_newer "$RP_VERSION" "$lv" && echo "доступна v$lv" || echo "сейчас v$RP_VERSION")" ;;
-    41) echo "Панель и нода на одном сервере|нода рядом с панелью, сразу в панели" ;;
+    41) echo "Панель + нода на одном сервере|нет панели — поставлю и её; нода сразу в панели" ;;
     42) echo "Страница подписки|$(sp_installed && echo "установлена" || echo "ссылки и QR для клиентов")" ;;
     43) echo "Переустановить панель|данные сохранятся" ;;
     44) echo "Мультипанель|другие серверы с панелью" ;;
@@ -7054,6 +7333,11 @@ item_info() {
     49) echo "Блокировка рекламы и трекеров|" ;;
     51) echo "Готовые профили Xray|Reality · XHTTP · Trojan · Hysteria2" ;;
     54) echo "Переустановить ноду|свежий образ, настройки сохранятся" ;;
+    55) echo "Панель + страница подписки|панель, HTTPS и страница подписки сразу" ;;
+    56) echo "Нода на этом сервере|без панели, SECRET_KEY из панели" ;;
+    57) echo "Добавить ноду в панель|ставлю по SSH и сразу добавляю в панель" ;;
+    58) echo "Переустановить панель + ноду|обе на этом сервере, данные сохранятся" ;;
+    59) echo "Переустановить страницу подписки|свежий образ и конфиг" ;;
     53) echo "Удалить ноду|контейнер, образ и каталог ноды" ;;
     52) echo "Hysteria2 на ноде|Let's Encrypt · NET_ADMIN · UDP-порт" ;;
     50) echo "IPv6|$( [[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null)" == 1 ]] && echo выключен || echo включён)" ;;
@@ -7062,7 +7346,7 @@ item_info() {
 
 # Папки: название|подсказка|пункты. «@ГРУППА» — подзаголовок внутри папки («_» — пробел).
 MENU_SECTIONS=(
-  "Установка|панель, ноды, удаление|@УСТАНОВКА 36 41 13 42 @ПЕРЕУСТАНОВКА 43 54 @УДАЛЕНИЕ 53 39"
+  "Установка|панель, ноды, удаление|@УСТАНОВКА 41 55 36 56 57 42 13 @ПЕРЕУСТАНОВКА 58 43 54 59 @УДАЛЕНИЕ 53 39"
   "Домены|смена, домен ноды, откат|1 37 2 3 4"
   "Панель|обновления, база, логи|@УПРАВЛЕНИЕ 5 6 7 8 9 @БАЗА 11 32 12 @ПЕРЕНОС_И_СЕРВЕРЫ 23 44"
   "Защита|вход, пароль, firewall|@ПАНЕЛЬ 45 46 38 10 @СЕРВЕР 17 18"
@@ -7087,16 +7371,18 @@ print_item() { # номер_на_экране внутренний_номер
 run_item() { # внутренний номер пункта → действие
   local ch="$1"
   case "$ch" in
-    1|2|3|4|5|7|9|10|11|12|23|37|38|41|43) need_panel || { pause; return 1; } ;;
+    1|2|3|4|5|7|9|10|11|12|23|37|38|43|57|58|59) need_panel || { pause; return 1; } ;;
   esac
   case "$ch" in
-    1|2|3|4|5|7|11|12|14|23|24|28|29|36|37|38|41|43) screen "$(case $ch in
+    1|2|3|4|5|7|11|12|14|23|24|28|29|36|37|38|41|43|55|56|57|58|59) screen "$(case $ch in
         1) echo "Смена доменов";; 2) echo "Удаление доменов";; 3) echo "Предпросмотр смены доменов";; 4) echo "Откат смены домена";;
         5) echo "Настройки и контейнеры";; 7) echo "Пересоздание контейнеров";;
         11) echo "Бэкап базы";; 12) echo "Восстановление базы";; 14) echo "Статус всех нод";;
         23) echo "Перенос панели";; 24) echo "Проверка IP сервера";; 28) echo "Команда rw";; 29) echo "Каталог панели";;
         36) echo "Установка панели";; 37) echo "Смена домена ноды";; 38) echo "Забыл пароль от панели";;
         41) echo "Панель и нода на одном сервере";; 43) echo "Переустановка панели";;
+        55) echo "Панель и страница подписки";; 56) echo "Установка ноды";; 57) echo "Добавление ноды в панель";;
+        58) echo "Переустановка панели и ноды";; 59) echo "Переустановка страницы подписки";;
       esac)"; echo ;;
   esac
   case "$ch" in
@@ -7137,7 +7423,7 @@ run_item() { # внутренний номер пункта → действие
     38) run_action "Сброс пароля панели" reset_admin; pause ;;
     39) screen "Удаление панели"; echo; run_action "Удаление панели" panel_uninstall; pause ;;
     40) screen "Обновление RemnaPilot"; echo; self_update_menu; pause ;;
-    41) run_action "Нода на сервере панели" panel_node_local; pause ;;
+    41) run_action "Панель и нода на одном сервере" panel_node_install; pause ;;
     42) subpage_menu ;;
     43) run_action "Переустановка панели" panel_reinstall; pause ;;
     44) multi_menu ;;
@@ -7149,6 +7435,11 @@ run_item() { # внутренний номер пункта → действие
     50) ipv6_menu ;;
     51) xt_menu ;;
     54) screen "Переустановка ноды"; echo; run_action "Переустановка ноды" node_reinstall; pause ;;
+    55) run_action "Установка панели и страницы подписки" panel_install sub; pause ;;
+    56) run_action "Установка ноды" node_install_local; pause ;;
+    57) run_action "Добавление ноды в панель" node_add_remote; pause ;;
+    58) run_action "Переустановка панели и ноды" panel_node_reinstall; pause ;;
+    59) run_action "Переустановка страницы подписки" subpage_install; pause ;;
     53) screen "Удаление ноды"; echo; run_action "Удаление ноды" node_uninstall; pause ;;
     52) screen "Hysteria2 на ноде"; echo; run_action "Hysteria2 на ноде" hy2_menu; pause ;;
     28) install_cmd; pause ;;
@@ -9300,7 +9591,7 @@ Caddy будет пробовать сам — перезапускать нич
 осталось — закрыть: Защита → Firewall → Закрыть порт.	left open — close: Protection → Firewall → Close port.
 Вернуть как было: Панель → Восстановить из дампа (бэкап *-node-domain.sql.gz).	Undo: Panel → Restore from dump (backup *-node-domain.sql.gz).
 Дальше: Установка → Установка и обновление нод — поставить ноду; Защита → Firewall — закрыть лишние порты.	Next: Install → Node install and update — install a node; Protection → Firewall — close unneeded ports.
-Вернуть на этом или другом сервере: Установка → Установить панель,	Restore on this or another server: Install → Install panel,
+Вернуть на этом или другом сервере: Установка → Только панель,	Restore on this or another server: Install → Panel only,
 /backups и выбери дамп: Панель → Восстановить из дампа.	/backups and pick the dump: Panel → Restore from dump.
 Веб-сервер не принял новый конфиг — вернул как было	The web server rejected the new config — restored the previous one
 не установлена	not installed
@@ -9585,9 +9876,9 @@ IPv6: включить	IPv6: enable
 Нода на сервере панели	Node on the panel server
 Хосты для клиентов укажи с публичным адресом сервера (домен или IP), не	Set the client hosts to the server's public address (domain or IP), not
 Нода на этом сервере уже стоит (	A node is already installed on this server (
-удалить: Установка → Установка и обновление нод → Удалить ноду	remove: Install → Node install and update → Remove node
+удалить: Установка → Удалить ноду	remove: Install → Delete node
 ), но в Telegram не отправлен — задай пароль шифрования: rw → Панель → Автобэкап → Шифрование	), but not sent to Telegram — set an encryption password: rw → Panel → Auto-backup → Encryption
-если её нет — установи: Установка → Установить панель	if there is none, install it: Install → Install panel
+если её нет — установи: Установка → Только панель	if there is none, install it: Install → Panel only
 Панель и нода на одном сервере	Panel and node on one server
 нода рядом с панелью, сразу в панели	node next to the panel, added to it right away
 Переустановить панель	Reinstall panel
@@ -9858,4 +10149,78 @@ IP или домен панели (порт ноды откроется толь
 : образ не скачался — нода не тронута	: the image didn't download — the node is untouched
 : нода не запустилась после переустановки	: the node didn't start after the reinstall
 логи: docker logs --tail 30 remnanode	logs: docker logs --tail 30 remnanode
+Оставить	Keep
+как сейчас	as it is now
+Поставить	Install
+Веб-сервер [1]	Web server [1]
+Веб-сервер панели установлен не по схеме RemnaPilot — оставляю его как есть.	The panel's web server wasn't set up the RemnaPilot way — leaving it as is.
+Меняю веб-сервер:	Changing the web server:
+Старый	Old
+сохранён:	saved:
+вернуть прежний: перенеси	to go back: move
+обратно в	back to
+и запусти docker compose up -d	and run docker compose up -d
+✔ Страница подписки подключена к	✔ Subscription page connected to
+✔ Закрытый вход в панель перенесён в	✔ Closed panel login moved to
+✔ Защита от перебора пароля перенесена в	✔ Password brute-force protection moved to
+⚠ Защиту от перебора включи заново: Защита → Защита от перебора пароля	⚠ Turn brute-force protection on again: Protection → Password brute-force protection
+сертификат через certbot, продление само	certificate via certbot, renews itself
+Нужен домен ноды с A-записью на её IP и свободный порт 80 (	You need a node domain with an A record pointing to its IP and free port 80 (
+получает по нему сертификат).	gets the certificate through it).
+Ставлю	Installing
+с сайтом на	with a site on
+нужен порт 80, чтобы получить сертификат	needs port 80 to get a certificate
+Открыл 80/tcp в ufw — нужен	Opened 80/tcp in ufw — needed by
+для продления сертификата	to renew the certificate
+Сертификат домена уже был (Hysteria2) — продление переключил на nginx (webroot), порт 80 больше не нужен свободным	The domain already had a certificate (Hysteria2) — switched its renewal to nginx (webroot), port 80 no longer needs to be free
+сайт пока с временным сертификатом; когда A-запись заработает — запусти установку selfsteal ещё раз	the site has a temporary certificate for now; once the A record works, run the selfsteal install again
+Переустановить панель: можно сменить веб-сервер — оставить текущий или поставить другой (Nginx ↔ Caddy). Домены, подписка, страница подписки, закрытый вход и защита от перебора переносятся; старый веб-сервер сохраняется в копии	Reinstall panel: the web server can be changed — keep the current one or install the other (Nginx ↔ Caddy). Domains, subscription, the subscription page, closed login and brute-force protection carry over; the old web server is kept in a copy
+Selfsteal на Nginx или Caddy на выбор. Nginx: сертификат через certbot, продление и перезагрузка сами, сайт только на 127.0.0.1	Selfsteal on Nginx or Caddy, your choice. Nginx: a certificate via certbot, renewal and reload on their own, the site only on 127.0.0.1
+Selfsteal: после установки сайта-заглушки проверка сертификата всегда показывала «не выпущен»	Selfsteal: after installing a placeholder site the certificate check always said "not issued"
+Логин:	Login:
+Странице подписки нужен свой домен, не домен панели	The subscription page needs its own domain, not the panel's
+Создаю администратора панели	Creating the panel administrator
+✔ Администратор создан, логин и пароль — в конце установки и в	✔ Administrator created, login and password are shown at the end and saved in
+⚠ Администратора создать не удалось (	⚠ Could not create the administrator (
+) — создашь при первом входе в панель	) — you will create it on first panel login
+Ставлю страницу подписки	Installing the subscription page
+⚠ Страница подписки не встала — поставь потом: Установка → Страница подписки	⚠ The subscription page failed — install it later: Install → Subscription page
+Сохранено в	Saved in
+(только root). Пароль можно сменить в панели.	(root only). You can change the password in the panel.
+создай его: Ноды → Готовые профили Xray	create one: Nodes → Ready Xray profiles
+проверь, что порт ноды открыт для IP панели	check that the node port is open for the panel IP
+Поставлю ноду на другой сервер по SSH и сразу добавлю её в панель — SECRET_KEY копировать не нужно.	I will install the node on another server over SSH and add it to the panel — no need to copy SECRET_KEY.
+Сервер ноды (user@IP или домен, по умолчанию root@)	Node server (user@IP or domain, root@ by default)
+Домен ноды	Node domain
+без домена — по IP)	no domain — by IP)
+Имя ноды в панели [	Node name in the panel [
+открыт только для панели (	open only to the panel (
+Нода в панели	Node is in the panel
+Панели на этом сервере ещё нет — сначала поставлю её, потом ноду.	There is no panel on this server yet — I will install it first, then the node.
+⚠ Ноды на этом сервере нет — переустановил только панель.	⚠ No node on this server — reinstalled the panel only.
+Панель и страница подписки	Panel and subscription page
+Установка ноды	Node installation
+Добавление ноды в панель	Adding a node to the panel
+Переустановка панели и ноды	Panel and node reinstall
+Переустановка страницы подписки	Subscription page reinstall
+Установка панели и страницы подписки	Installing panel and subscription page
+Только панель	Panel only
+Remnawave + Nginx или Caddy + HTTPS	Remnawave + Nginx or Caddy + HTTPS
+Панель + нода на одном сервере	Panel + node on one server
+нет панели — поставлю и её; нода сразу в панели	no panel — installs it too; node goes straight into the panel
+Панель + страница подписки	Panel + subscription page
+панель, HTTPS и страница подписки сразу	panel, HTTPS and subscription page at once
+без панели, SECRET_KEY из панели	without a panel, SECRET_KEY from the panel
+Добавить ноду в панель	Add node to panel
+ставлю по SSH и сразу добавляю в панель	install over SSH and add to the panel
+Переустановить панель + ноду	Reinstall panel + node
+обе на этом сервере, данные сохранятся	both on this server, data is kept
+Переустановить страницу подписки	Reinstall subscription page
+свежий образ и конфиг	fresh image and config
+Новые типы установки: Панель + нода на одном сервере (нет панели — поставит и её) · Панель + страница подписки · Только панель · Нода на этом сервере · Добавить ноду в панель · Страница подписки	New install types: Panel + node on one server (installs the panel too if missing) · Panel + subscription page · Panel only · Node on this server · Add node to panel · Subscription page
+Добавить ноду в панель: ставит ноду на другой сервер по SSH (IP или домен), сама берёт SECRET_KEY, добавляет ноду в панель с выбранным профилем и ждёт подключения	Add node to panel: installs the node on another server over SSH (IP or domain), takes SECRET_KEY itself, adds the node to the panel with the chosen profile and waits for it to connect
+Администратор панели создаётся при установке сам: случайный логин и пароль показываются в конце и сохраняются в /root/remnawave-admin.txt (только root); API-токен для RemnaPilot — тоже сразу	The panel administrator is created during install: a random login and password are shown at the end and saved in /root/remnawave-admin.txt (root only); the API token for RemnaPilot is created right away too
+Переустановка: Панель + нода · Панель · Нода · Страница подписки — в группе «Переустановка»	Reinstall: Panel + node · Panel · Node · Subscription page — in the "Reinstall" group
+Подсказки «куда нажать» вели на старые названия пунктов (Установить панель, Установка и обновление нод → Удалить ноду)	"Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
+Удалить панель: оставались API-токен RemnaPilot и файл с паролем админа от удалённой панели	Delete panel: the RemnaPilot API token and the admin password file of the removed panel were left behind
 __RP_EN_END__

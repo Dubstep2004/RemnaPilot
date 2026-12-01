@@ -5,7 +5,7 @@ net_gw() { docker network inspect remnawave-network -f '{{range .IPAM.Config}}{{
 
 panel_node_local() {
   need_panel || return 1
-  if node_dir >/dev/null 2>&1; then fail "Нода на этом сервере уже стоит ($(node_dir))"; todo "обновить: Панель → Обновления" "удалить: Установка → Установка и обновление нод → Удалить ноду"; return 1; fi
+  if node_dir >/dev/null 2>&1; then fail "Нода на этом сервере уже стоит ($(node_dir))"; todo "обновить: Панель → Обновления" "удалить: Установка → Удалить ноду"; return 1; fi
   local port gw sub key profs n pick puuid pname ports inb name body uuid i st web443 log
   gw=$(net_gw Gateway); sub=$(net_gw Subnet)
   [[ -n "$gw" ]] || { fail "Не нашёл docker-сеть remnawave-network"; cause "панель запущена не по инструкции docs.rw"; return 1; }
@@ -260,9 +260,10 @@ SS_DIR="/opt/selfsteal"
 selfsteal_script() { # домен, порт
   cat <<EOF
 command -v docker >/dev/null 2>&1 || { echo "RP:NODOCKER"; exit 3; }
-if [ ! -f $SS_DIR/Caddyfile ] && ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
-if [ ! -f $SS_DIR/Caddyfile ] && ss -ltnH 'sport = :$2' | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
-mkdir -p $SS_DIR/html && cd $SS_DIR
+[ -f $SS_DIR/docker-compose.yml ] && (cd $SS_DIR && docker compose down >/dev/null 2>&1); rm -f $SS_DIR/nginx.conf
+if ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
+if ss -ltnH 'sport = :$2' | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
+mkdir -p $SS_DIR/html && cd $SS_DIR && echo "$1" > domain && echo caddy > web
 cat > Caddyfile <<'CF'
 # Создано RemnaPilot: сайт для маскировки Reality (selfsteal). Слушает только 127.0.0.1:$2.
 {
@@ -319,7 +320,89 @@ docker ps --filter name=^selfsteal\$ --format 'RP:STATUS {{.Status}}'
 EOF
 }
 
-selfsteal_rm_script() { echo "cd $SS_DIR 2>/dev/null && docker compose down -v --rmi all >/dev/null 2>&1; rm -rf $SS_DIR; echo RP:REMOVED"; }
+selfsteal_rm_script() { echo "cd $SS_DIR 2>/dev/null && docker compose down -v --rmi all >/dev/null 2>&1; rm -rf $SS_DIR /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh; echo RP:REMOVED"; }
+
+selfsteal_nginx_script() { # домен, порт — selfsteal на nginx: сертификат certbot (webroot), сайт только на 127.0.0.1:порт
+  cat <<EOF
+D="$1"; P="$2"; S=$SS_DIR; L="/etc/letsencrypt/live/\$D"
+command -v docker >/dev/null 2>&1 || { echo "RP:NODOCKER"; exit 3; }
+[ -f \$S/docker-compose.yml ] && (cd \$S && docker compose down >/dev/null 2>&1); rm -f \$S/Caddyfile
+if ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
+if ss -ltnH "sport = :\$P" | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
+mkdir -p \$S/html \$S/acme \$S/ssl && cd \$S && echo "\$D" > domain && echo nginx > web
+cat > nginx.conf <<NG
+# Создано RemnaPilot: сайт для маскировки Reality (selfsteal) на nginx. Сайт слушает только 127.0.0.1:\$P.
+user nginx;
+worker_processes auto;
+events { worker_connections 1024; }
+http {
+    include /etc/nginx/mime.types;
+    sendfile on;
+    server_tokens off;
+    server {
+        listen 80;
+        server_name \$D;
+        location /.well-known/acme-challenge/ { root /var/www/acme; }
+        location / { return 301 https://\\\$host\\\$request_uri; }
+    }
+    server {
+        listen 127.0.0.1:\$P ssl;
+        http2 on;
+        server_name \$D;
+        ssl_certificate /etc/rp-ssl/fullchain.pem;
+        ssl_certificate_key /etc/rp-ssl/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        root /usr/share/nginx/html;
+        index index.html;
+    }
+}
+NG
+cat > docker-compose.yml <<'YML'
+services:
+  selfsteal:
+    image: nginx:1.30
+    container_name: selfsteal
+    hostname: selfsteal
+    restart: always
+    network_mode: host
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./html:/usr/share/nginx/html:ro
+      - ./acme:/var/www/acme:ro
+      - ./ssl:/etc/rp-ssl:ro
+YML
+[ -f html/index.html ] || echo "<!doctype html><title>\$D</title><h1>\$D</h1>" > html/index.html
+# сертификат: уже есть — берём его, нет — временный самоподписанный, пока certbot не выпустит настоящий
+if [ -s "\$L/fullchain.pem" ]; then cp -L "\$L/fullchain.pem" "\$L/privkey.pem" ssl/
+else openssl req -x509 -nodes -newkey rsa:2048 -days 3 -subj "/CN=\$D" -keyout ssl/privkey.pem -out ssl/fullchain.pem >/dev/null 2>&1; fi
+chmod 644 ssl/fullchain.pem; chmod 640 ssl/privkey.pem; chgrp 101 ssl/privkey.pem 2>/dev/null || chmod 644 ssl/privkey.pem
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then ufw allow 80/tcp >/dev/null && echo "RP:UFW80"; fi
+docker compose up -d >/tmp/rp-ss.log 2>&1 || { echo "RP:UPFAIL"; tail -5 /tmp/rp-ss.log; exit 5; }
+sleep 2
+docker exec selfsteal nginx -t >/dev/null 2>&1 && echo "RP:VALID" || { echo "RP:INVALID"; docker exec selfsteal nginx -t 2>&1 | tail -3; exit 6; }
+# продление: certbot кладёт новый сертификат, хук копирует его и перезагружает nginx
+mkdir -p /etc/letsencrypt/renewal-hooks/deploy
+printf '#!/bin/sh\n# RemnaPilot: новый сертификат selfsteal (nginx)\n[ "\$RENEWED_LINEAGE" = "%s" ] || exit 0\ncp -L "%s/fullchain.pem" "%s/privkey.pem" %s/ssl/ && chmod 644 %s/ssl/fullchain.pem && chgrp 101 %s/ssl/privkey.pem 2>/dev/null; chmod 640 %s/ssl/privkey.pem; docker exec selfsteal nginx -s reload\n' "\$L" "\$L" "\$L" "\$S" "\$S" "\$S" "\$S" > /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh
+chmod +x /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh
+if ! command -v certbot >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot >/tmp/rp-certbot.log 2>&1
+  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q certbot >/tmp/rp-certbot.log 2>&1; else yum install -y -q certbot >/tmp/rp-certbot.log 2>&1; fi
+fi
+command -v certbot >/dev/null 2>&1 || { echo "RP:NOCERTBOT"; exit 0; }
+R=/etc/letsencrypt/renewal/\$D.conf
+if [ -f "\$R" ] && grep -q 'authenticator = standalone' "\$R"; then
+  # сертификат выпускали с портом 80 (Hysteria2) — теперь 80 занят nginx, продлеваем через webroot
+  sed -i "s|^authenticator = standalone|authenticator = webroot\nwebroot_path = \$S/acme,|" "\$R"
+  grep -q '^\[\[webroot_map\]\]' "\$R" || printf '[[webroot_map]]\n%s = %s/acme\n' "\$D" "\$S" >> "\$R"
+  echo "RP:RENEW_WEBROOT"
+fi
+if [ -s "\$L/fullchain.pem" ] && openssl x509 -checkend 86400 -noout -in "\$L/fullchain.pem" >/dev/null 2>&1; then echo "RP:CERT"; exit 0; fi
+if certbot certonly --webroot -w \$S/acme -d "\$D" --non-interactive --agree-tos --register-unsafely-without-email >/tmp/rp-certbot.log 2>&1; then
+  cp -L "\$L/fullchain.pem" "\$L/privkey.pem" ssl/ && chgrp 101 ssl/privkey.pem 2>/dev/null; chmod 640 ssl/privkey.pem
+  docker exec selfsteal nginx -s reload >/dev/null 2>&1 && echo "RP:CERT"
+else echo "RP:CERT_FAIL"; tail -5 /tmp/rp-certbot.log; fi
+EOF
+}
 
 reality_snippet() { # домен, порт
   cat <<EOF
@@ -376,11 +459,16 @@ reality_apply() { # SNI, target (127.0.0.1:порт для selfsteal или до
 }
 
 selfsteal_install() {
-  local dom port out t
+  local dom port out inst t web W
   PT_LOCAL=1 pick_targets "КУДА СТАВИТЬ SELFSTEAL (на сервер с нодой)" || { echo "  Отменено."; return $RP_CANCEL; }
   (( ${#TARGETS[@]} == 1 )) || { fail "Selfsteal ставится на одну ноду за раз"; return 1; }
   t="${TARGETS[0]}"
-  echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 (Caddy получает по нему сертификат)."
+  section "ВЕБ-СЕРВЕР"
+  item 1 "Caddy" "сам выпускает и продлевает сертификат"
+  item 2 "Nginx" "сертификат через certbot, продление само"
+  ask "Веб-сервер [1]"; read -r web
+  case "${web:-1}" in 1) web=caddy; W=Caddy ;; 2) web=nginx; W=Nginx ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+  echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 ($W получает по нему сертификат)."
   pi_ask_domain "Домен ноды (например de.example.com)" dom || { echo "  Отменено."; return $RP_CANCEL; }
   ask "Внутренний порт сайта [9443]"; read -r port; port="${port:-9443}"
   [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
@@ -389,24 +477,29 @@ selfsteal_install() {
 
   steps 3
   local tn; tn=$(target_name "$t")
-  step "Ставлю Caddy с сайтом на $tn"
-  out=$(run_on "$t" "$(selfsteal_script "$dom" "$port")" 2>&1)
+  step "Ставлю $W с сайтом на $tn"
+  if [[ "$web" == nginx ]]; then out=$(run_on "$t" "$(selfsteal_nginx_script "$dom" "$port")" 2>&1 </dev/null)
+  else out=$(run_on "$t" "$(selfsteal_script "$dom" "$port")" 2>&1 </dev/null); fi
+  inst="$out"
   case "$out" in
     *RP:NODOCKER*) fail "На сервере нет Docker"; todo "сначала поставь ноду: Установка → Установка и обновление нод"; steps_done; return 1 ;;
-    *RP:BUSY80*)   fail "Порт 80 занят: ${out##*RP:BUSY80 }"; cause "Caddy нужен порт 80, чтобы получить сертификат"; todo "освободи порт 80 на ноде"; steps_done; return 1 ;;
+    *RP:BUSY80*)   fail "Порт 80 занят: ${out##*RP:BUSY80 }"; cause "$W нужен порт 80, чтобы получить сертификат"; todo "освободи порт 80 на ноде"; steps_done; return 1 ;;
     *RP:BUSYPORT*) fail "Порт $port занят"; todo "выбери другой внутренний порт"; steps_done; return 1 ;;
   esac
-  [[ "$out" == *RP:VALID* ]] || { fail "Caddy не запустился" docker "$out"; steps_done; return 1; }
-  [[ "$out" == *RP:UFW80* ]] && info "Открыл 80/tcp в ufw — нужен Caddy для продления сертификата"
-  green "✔ Caddy работает: https://$dom → 127.0.0.1:$port"
+  [[ "$out" == *RP:VALID* ]] || { fail "$W не запустился" docker "$out"; steps_done; return 1; }
+  [[ "$out" == *RP:UFW80* ]] && info "Открыл 80/tcp в ufw — нужен $W для продления сертификата"
+  [[ "$out" == *RP:RENEW_WEBROOT* ]] && info "Сертификат домена уже был (Hysteria2) — продление переключил на nginx (webroot), порт 80 больше не нужен свободным"
+  green "✔ $W работает: https://$dom → 127.0.0.1:$port"
   out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
   local kn; kn=$(ss_label)
   [[ "$out" == *RP:SITE_OK* ]] && green "✔ Сайт-заглушка: $kn" || yel "⚠ Сайт-заглушка не записался — осталась простая страница"
 
   step "Проверяю сертификат"
-  if [[ "$out" == *RP:CERT* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
+  if [[ "$inst" == *RP:CERT* && "$inst" != *RP:CERT_FAIL* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
   else yel "⚠ Сертификат пока не выпущен — обычно A-запись не указывает на ноду или порт 80 закрыт у хостера."
-       todo "Caddy будет пробовать сам; логи: docker logs --tail 30 selfsteal"; fi
+       if [[ "$web" == caddy ]]; then todo "Caddy будет пробовать сам; логи: docker logs --tail 30 selfsteal"
+       else todo "сайт пока с временным сертификатом; когда A-запись заработает — запусти установку selfsteal ещё раз"; fi
+  fi
 
   step "Настройки Reality"
   if [[ -f "$RW_DIR/.env" ]] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
@@ -433,7 +526,10 @@ selfsteal_menu() {
     screen "Selfsteal для Reality"; echo
     st=$(docker ps -a --filter name=^selfsteal$ --format '{{.Status}}' 2>/dev/null)
     box_top
-    if [[ -n "$st" ]]; then box_line "$(dot ok) $(padr "Этот сервер" 12)$(grep -m1 -oE '^https://[^ ]+' "$SS_DIR/Caddyfile" 2>/dev/null | sed 's|https://||') · $st"
+    if [[ -n "$st" ]]; then
+      local sd sw; sd=$(cat "$SS_DIR/domain" 2>/dev/null || grep -m1 -oE '^https://[^ ]+' "$SS_DIR/Caddyfile" 2>/dev/null | sed 's|https://||')
+      sw=$(cat "$SS_DIR/web" 2>/dev/null || echo caddy)
+      box_line "$(dot ok) $(padr "Этот сервер" 12)$sd · $sw · $st"
     else box_line "$(dot warn) $(padr "Этот сервер" 12)${C0}не установлен"; fi
     box_bottom
     echo "  Reality маскируется под твой собственный сайт на домене ноды, а не под чужой."
@@ -513,4 +609,89 @@ ipv6_menu() {
       0|q|"") return ;;
     esac
   done
+}
+
+# ---------- добавить ноду в панель: установка по SSH + регистрация через API ----------
+pn_pick_profile() { # → PN_PUUID PN_PNAME PN_INB PN_PORTS; 0 — выбран
+  local profs n pick i name
+  api GET /api/config-profiles || { fail "Не получил профили конфигурации"; cause "$(api_msg)"; return 1; }
+  profs=$(jget '"\n".join(p["uuid"]+"\t"+p["name"]+"\t"+",".join(i["uuid"] for i in p.get("inbounds",[]))+"\t"+" ".join(str(i.get("port")) for i in p.get("inbounds",[])) for p in j["response"]["configProfiles"])' <<< "$API_OUT")
+  [[ -n "$profs" ]] || { fail "В панели нет профиля конфигурации"; todo "создай его: Ноды → Готовые профили Xray"; return 1; }
+  n=$(wc -l <<< "$profs")
+  if (( n > 1 )); then
+    section "ПРОФИЛЬ КОНФИГУРАЦИИ"
+    i=0; while IFS=$'\t' read -r _ name _ _; do i=$((i+1)); item $i "$name"; done <<< "$profs"
+    ask "Профиль [1]"; read -r pick; pick="${pick:-1}"
+    [[ "$pick" =~ ^[0-9]+$ ]] && (( pick >= 1 && pick <= n )) || { echo "  Отменено."; return $RP_CANCEL; }
+  else pick=1; fi
+  IFS=$'\t' read -r PN_PUUID PN_PNAME PN_INB PN_PORTS <<< "$(sed -n "${pick}p" <<< "$profs")"
+}
+
+pn_register() { # имя, адрес, порт → нода в панели, ждём подключения; PN_UUID
+  local body i st
+  body=$(N="$1" A="$2" P="$3" U="$PN_PUUID" I="$PN_INB" python3 -c 'import json,os
+print(json.dumps({"name":os.environ["N"][:30],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":"XX",
+ "configProfile":{"activeConfigProfileUuid":os.environ["U"],"activeInbounds":[x for x in os.environ["I"].split(",") if x]}}))')
+  api POST /api/nodes "$body" || { fail "Нода не добавилась в панель"; cause "$(api_msg)"; todo "добавь вручную: панель → Ноды → + , адрес $2, порт $3"; return 1; }
+  PN_UUID=$(jget 'j["response"]["uuid"]' <<< "$API_OUT")
+  green "✔ В панели: «$1» ($2:$3), профиль «$PN_PNAME»"
+  step "Жду, пока панель подключится к ноде"
+  for i in $(seq 1 20); do
+    api GET "/api/nodes/$PN_UUID" && st=$(jget 'j["response"]["isConnected"]' <<< "$API_OUT")
+    [[ "$st" == true ]] && break; sleep 3
+  done
+  if [[ "$st" == true ]]; then green "✔ Нода онлайн"
+  else st=$(jget 'j["response"].get("lastStatusMessage") or ""' <<< "$API_OUT"); yel "⚠ Панель пока не подключилась к ноде: $st"
+       todo "проверь, что порт ноды открыт для IP панели" "логи ноды: docker logs --tail 30 remnanode"; fi
+}
+
+node_add_remote() {
+  need_panel || return 1
+  api_ready || return $?
+  local host sport hh nport dom name key pip log rc addr a
+  echo "Поставлю ноду на другой сервер по SSH и сразу добавлю её в панель — SECRET_KEY копировать не нужно."
+  ask "Сервер ноды (user@IP или домен, по умолчанию root@)"; read -r host; [[ -n "$host" ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  [[ "$host" == *@* ]] || host="root@$host"; hh="${host#*@}"
+  ask "SSH-порт [22]"; read -r sport; sport="${sport:-22}"
+  [[ "$sport" =~ ^[0-9]+$ ]] || { fail "Некорректный порт: $sport"; return 1; }
+  ask "Порт ноды (NODE_PORT) [2222]"; read -r nport; nport="${nport:-2222}"
+  [[ "$nport" =~ ^[0-9]+$ ]] && (( nport > 0 && nport < 65536 )) || { fail "Некорректный порт: $nport"; return 1; }
+  local defd=""; [[ "$hh" =~ ^[0-9.]+$ || "$hh" == *:* ]] || defd="$hh"
+  ask "Домен ноды${defd:+ [$defd]} (Enter — ${defd:+этот, }без домена — по IP)"; read -r dom; dom=$(clean_domain "${dom:-$defd}")
+  [[ -z "$dom" ]] || valid_domain "$dom" || { fail "«$dom» — не похоже на домен"; return 1; }
+  name="${dom:-$hh}"; ask "Имя ноды в панели [$name]"; read -r a; name="${a:-$name}"
+  pn_pick_profile || return $?
+  pip=$(curl -4 -s --max-time 5 https://ifconfig.me)
+
+  steps 3
+  step "Ставлю ноду на $hh"
+  api GET /api/keygen; key=$(jget 'j["response"].get("secretKey") or j["response"].get("pubKey")' <<< "$API_OUT")
+  [[ -n "$key" ]] || { fail "Панель не отдала SECRET_KEY"; cause "$(api_msg)"; steps_done; return 1; }
+  log=$(mktemp)
+  node_script "$nport" "$key" "$pip" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -p "$sport" "$host" "$(ssh_target "$host")" >"$log" 2>&1
+  rc=$?
+  (( rc == 0 )) || { fail "Нода не установилась на $hh"; why_first "$(tail -c 8000 "$log")" ssh docker apt; rm -f "$log"; steps_done; return 1; }
+  rm -f "$log"; green "✔ Нода установлена, порт $nport открыт только для панели (${pip:-?})"
+  node_list_add "${name// /_}" "$host" "$sport" >/dev/null 2>&1
+
+  step "Добавляю ноду в панель"
+  addr="${dom:-$(ip_of "$hh")}"; addr="${addr:-$hh}"
+  [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
+  pn_register "$name" "$addr" "$nport" || { steps_done; return 1; }
+  steps_done "Нода в панели"
+}
+
+panel_node_install() { # «Панель + нода на одном сервере»: нет панели — сначала ставим её
+  if [[ ! -f "$RW_DIR/.env" ]]; then
+    info "Панели на этом сервере ещё нет — сначала поставлю её, потом ноду."
+    panel_install || return $?
+    echo
+  fi
+  panel_node_local
+}
+
+panel_node_reinstall() { # «Переустановить панель + ноду»
+  panel_reinstall || return $?
+  node_dir >/dev/null 2>&1 || { yel "⚠ Ноды на этом сервере нет — переустановил только панель."; return 0; }
+  echo; NR_YES=1 TARGETS_FORCE=local node_reinstall
 }

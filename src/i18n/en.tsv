@@ -1860,7 +1860,7 @@ Caddy будет пробовать сам — перезапускать нич
 осталось — закрыть: Защита → Firewall → Закрыть порт.	left open — close: Protection → Firewall → Close port.
 Вернуть как было: Панель → Восстановить из дампа (бэкап *-node-domain.sql.gz).	Undo: Panel → Restore from dump (backup *-node-domain.sql.gz).
 Дальше: Установка → Установка и обновление нод — поставить ноду; Защита → Firewall — закрыть лишние порты.	Next: Install → Node install and update — install a node; Protection → Firewall — close unneeded ports.
-Вернуть на этом или другом сервере: Установка → Установить панель,	Restore on this or another server: Install → Install panel,
+Вернуть на этом или другом сервере: Установка → Только панель,	Restore on this or another server: Install → Panel only,
 /backups и выбери дамп: Панель → Восстановить из дампа.	/backups and pick the dump: Panel → Restore from dump.
 Веб-сервер не принял новый конфиг — вернул как было	The web server rejected the new config — restored the previous one
 не установлена	not installed
@@ -2145,9 +2145,9 @@ IPv6: включить	IPv6: enable
 Нода на сервере панели	Node on the panel server
 Хосты для клиентов укажи с публичным адресом сервера (домен или IP), не	Set the client hosts to the server's public address (domain or IP), not
 Нода на этом сервере уже стоит (	A node is already installed on this server (
-удалить: Установка → Установка и обновление нод → Удалить ноду	remove: Install → Node install and update → Remove node
+удалить: Установка → Удалить ноду	remove: Install → Delete node
 ), но в Telegram не отправлен — задай пароль шифрования: rw → Панель → Автобэкап → Шифрование	), but not sent to Telegram — set an encryption password: rw → Panel → Auto-backup → Encryption
-если её нет — установи: Установка → Установить панель	if there is none, install it: Install → Install panel
+если её нет — установи: Установка → Только панель	if there is none, install it: Install → Panel only
 Панель и нода на одном сервере	Panel and node on one server
 нода рядом с панелью, сразу в панели	node next to the panel, added to it right away
 Переустановить панель	Reinstall panel
@@ -2418,3 +2418,77 @@ IP или домен панели (порт ноды откроется толь
 : образ не скачался — нода не тронута	: the image didn't download — the node is untouched
 : нода не запустилась после переустановки	: the node didn't start after the reinstall
 логи: docker logs --tail 30 remnanode	logs: docker logs --tail 30 remnanode
+Оставить	Keep
+как сейчас	as it is now
+Поставить	Install
+Веб-сервер [1]	Web server [1]
+Веб-сервер панели установлен не по схеме RemnaPilot — оставляю его как есть.	The panel's web server wasn't set up the RemnaPilot way — leaving it as is.
+Меняю веб-сервер:	Changing the web server:
+Старый	Old
+сохранён:	saved:
+вернуть прежний: перенеси	to go back: move
+обратно в	back to
+и запусти docker compose up -d	and run docker compose up -d
+✔ Страница подписки подключена к	✔ Subscription page connected to
+✔ Закрытый вход в панель перенесён в	✔ Closed panel login moved to
+✔ Защита от перебора пароля перенесена в	✔ Password brute-force protection moved to
+⚠ Защиту от перебора включи заново: Защита → Защита от перебора пароля	⚠ Turn brute-force protection on again: Protection → Password brute-force protection
+сертификат через certbot, продление само	certificate via certbot, renews itself
+Нужен домен ноды с A-записью на её IP и свободный порт 80 (	You need a node domain with an A record pointing to its IP and free port 80 (
+получает по нему сертификат).	gets the certificate through it).
+Ставлю	Installing
+с сайтом на	with a site on
+нужен порт 80, чтобы получить сертификат	needs port 80 to get a certificate
+Открыл 80/tcp в ufw — нужен	Opened 80/tcp in ufw — needed by
+для продления сертификата	to renew the certificate
+Сертификат домена уже был (Hysteria2) — продление переключил на nginx (webroot), порт 80 больше не нужен свободным	The domain already had a certificate (Hysteria2) — switched its renewal to nginx (webroot), port 80 no longer needs to be free
+сайт пока с временным сертификатом; когда A-запись заработает — запусти установку selfsteal ещё раз	the site has a temporary certificate for now; once the A record works, run the selfsteal install again
+Переустановить панель: можно сменить веб-сервер — оставить текущий или поставить другой (Nginx ↔ Caddy). Домены, подписка, страница подписки, закрытый вход и защита от перебора переносятся; старый веб-сервер сохраняется в копии	Reinstall panel: the web server can be changed — keep the current one or install the other (Nginx ↔ Caddy). Domains, subscription, the subscription page, closed login and brute-force protection carry over; the old web server is kept in a copy
+Selfsteal на Nginx или Caddy на выбор. Nginx: сертификат через certbot, продление и перезагрузка сами, сайт только на 127.0.0.1	Selfsteal on Nginx or Caddy, your choice. Nginx: a certificate via certbot, renewal and reload on their own, the site only on 127.0.0.1
+Selfsteal: после установки сайта-заглушки проверка сертификата всегда показывала «не выпущен»	Selfsteal: after installing a placeholder site the certificate check always said "not issued"
+Логин:	Login:
+Странице подписки нужен свой домен, не домен панели	The subscription page needs its own domain, not the panel's
+Создаю администратора панели	Creating the panel administrator
+✔ Администратор создан, логин и пароль — в конце установки и в	✔ Administrator created, login and password are shown at the end and saved in
+⚠ Администратора создать не удалось (	⚠ Could not create the administrator (
+) — создашь при первом входе в панель	) — you will create it on first panel login
+Ставлю страницу подписки	Installing the subscription page
+⚠ Страница подписки не встала — поставь потом: Установка → Страница подписки	⚠ The subscription page failed — install it later: Install → Subscription page
+Сохранено в	Saved in
+(только root). Пароль можно сменить в панели.	(root only). You can change the password in the panel.
+создай его: Ноды → Готовые профили Xray	create one: Nodes → Ready Xray profiles
+проверь, что порт ноды открыт для IP панели	check that the node port is open for the panel IP
+Поставлю ноду на другой сервер по SSH и сразу добавлю её в панель — SECRET_KEY копировать не нужно.	I will install the node on another server over SSH and add it to the panel — no need to copy SECRET_KEY.
+Сервер ноды (user@IP или домен, по умолчанию root@)	Node server (user@IP or domain, root@ by default)
+Домен ноды	Node domain
+без домена — по IP)	no domain — by IP)
+Имя ноды в панели [	Node name in the panel [
+открыт только для панели (	open only to the panel (
+Нода в панели	Node is in the panel
+Панели на этом сервере ещё нет — сначала поставлю её, потом ноду.	There is no panel on this server yet — I will install it first, then the node.
+⚠ Ноды на этом сервере нет — переустановил только панель.	⚠ No node on this server — reinstalled the panel only.
+Панель и страница подписки	Panel and subscription page
+Установка ноды	Node installation
+Добавление ноды в панель	Adding a node to the panel
+Переустановка панели и ноды	Panel and node reinstall
+Переустановка страницы подписки	Subscription page reinstall
+Установка панели и страницы подписки	Installing panel and subscription page
+Только панель	Panel only
+Remnawave + Nginx или Caddy + HTTPS	Remnawave + Nginx or Caddy + HTTPS
+Панель + нода на одном сервере	Panel + node on one server
+нет панели — поставлю и её; нода сразу в панели	no panel — installs it too; node goes straight into the panel
+Панель + страница подписки	Panel + subscription page
+панель, HTTPS и страница подписки сразу	panel, HTTPS and subscription page at once
+без панели, SECRET_KEY из панели	without a panel, SECRET_KEY from the panel
+Добавить ноду в панель	Add node to panel
+ставлю по SSH и сразу добавляю в панель	install over SSH and add to the panel
+Переустановить панель + ноду	Reinstall panel + node
+обе на этом сервере, данные сохранятся	both on this server, data is kept
+Переустановить страницу подписки	Reinstall subscription page
+свежий образ и конфиг	fresh image and config
+Новые типы установки: Панель + нода на одном сервере (нет панели — поставит и её) · Панель + страница подписки · Только панель · Нода на этом сервере · Добавить ноду в панель · Страница подписки	New install types: Panel + node on one server (installs the panel too if missing) · Panel + subscription page · Panel only · Node on this server · Add node to panel · Subscription page
+Добавить ноду в панель: ставит ноду на другой сервер по SSH (IP или домен), сама берёт SECRET_KEY, добавляет ноду в панель с выбранным профилем и ждёт подключения	Add node to panel: installs the node on another server over SSH (IP or domain), takes SECRET_KEY itself, adds the node to the panel with the chosen profile and waits for it to connect
+Администратор панели создаётся при установке сам: случайный логин и пароль показываются в конце и сохраняются в /root/remnawave-admin.txt (только root); API-токен для RemnaPilot — тоже сразу	The panel administrator is created during install: a random login and password are shown at the end and saved in /root/remnawave-admin.txt (root only); the API token for RemnaPilot is created right away too
+Переустановка: Панель + нода · Панель · Нода · Страница подписки — в группе «Переустановка»	Reinstall: Panel + node · Panel · Node · Subscription page — in the "Reinstall" group
+Подсказки «куда нажать» вели на старые названия пунктов (Установить панель, Установка и обновление нод → Удалить ноду)	"Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
+Удалить панель: оставались API-токен RemnaPilot и файл с паролем админа от удалённой панели	Delete panel: the RemnaPilot API token and the admin password file of the removed panel were left behind

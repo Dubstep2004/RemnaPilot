@@ -150,7 +150,74 @@ pi_ask_domain() { # подсказка, переменная; пустой вв�
   done
 }
 
-panel_install() {
+pi_web_up() { # nginx|caddy, домен панели, домен подписки (пусто — на домене панели), каталог панели — веб-сервер с сертификатом
+  local web="$1" panel="$2" sub="$3" dir="$4" out k; PI_LE=1
+  mkdir -p "$dir/$web"
+  if [[ "$web" == caddy ]]; then
+    step "Запускаю Caddy"
+    pi_caddyfile "$panel" "$sub" > "$dir/caddy/Caddyfile"
+    pi_caddy_compose > "$dir/caddy/docker-compose.yml"
+    fw_allow_perm 80; fw_allow_perm 443                       # Caddy продлевает сертификат сам, через 80/443
+    out=$(cd "$dir/caddy" && docker compose up -d 2>&1) || { fail "Caddy не запустился" docker "$out"; return 1; }
+    wait_healthy caddy 30 || { fail "Caddy не запустился" container "$(docker logs --tail 30 caddy 2>&1)"; return 1; }
+
+    step "Жду, пока Caddy выпустит сертификат"
+    for k in $(seq 1 30); do
+      curl -s -o /dev/null --max-time 5 --resolve "$panel:443:127.0.0.1" "https://$panel/" && break
+      sleep 2
+    done
+    if curl -s -o /dev/null --max-time 5 --resolve "$panel:443:127.0.0.1" "https://$panel/"; then green "✔ Сертификат выпущен"
+    else
+      PI_LE=0
+      yel "⚠ Caddy пока не выпустил сертификат — обычно домен не указывает на сервер или закрыт порт 80/443."
+      todo "проверь A-запись домена и порты у хостера" "логи Caddy: docker logs --tail 30 caddy" "Caddy будет пробовать сам — перезапускать ничего не нужно"
+    fi
+  else
+    step "Запускаю nginx (пока с временным сертификатом)"
+    pi_nginx_conf "$panel" "$sub" > "$dir/nginx/nginx.conf"
+    pi_nginx_compose > "$dir/nginx/docker-compose.yml"
+    # временный самоподписанный сертификат: nginx нужен запущенным, чтобы acme.sh мог его перезагрузить
+    out=$(openssl req -x509 -nodes -newkey rsa:2048 -days 7 -subj "/CN=$panel" \
+            -keyout "$dir/nginx/privkey.key" -out "$dir/nginx/fullchain.pem" 2>&1) \
+      || { fail "Временный сертификат не создался" "" ""; log_tail "$out"; return 1; }
+    chmod 600 "$dir/nginx/privkey.key"
+    out=$(cd "$dir/nginx" && docker compose up -d 2>&1) || { fail "nginx не запустился" docker "$out"; return 1; }
+    wait_healthy remnawave-nginx 30 || { fail "nginx не запустился" container "$(docker logs --tail 30 remnawave-nginx 2>&1)"; return 1; }
+    fw_allow_perm 443                                         # порт 80 для продления откроется сам, на время
+
+    step "Выпускаю сертификат Let's Encrypt"
+    if ! CERT_EXTRA="$sub" issue_cert "$panel"; then
+      PI_LE=0
+      yel "⚠ Сертификат Let's Encrypt не выпущен — панель открывается, но браузер предупредит о небезопасном сертификате."
+      todo "выпусти его позже: Панель → Сертификаты → 2"
+    fi
+
+  fi
+
+  return 0
+}
+
+PI_ADMIN_FILE="/root/remnawave-admin.txt"
+
+pi_admin_create() { # домен панели → суперадмин со случайным логином и паролем, API-токен для RemnaPilot
+  local u p jwt t
+  need_py || return 1
+  u="admin$(openssl rand -hex 3)"
+  p="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 26)Rp7"
+  API_TOKEN="" api POST /api/auth/register "{\"username\":\"$u\",\"password\":\"$p\"}" || { PI_ADMIN_ERR=$(api_msg); return 1; }
+  jwt=$(jget 'j["response"]["accessToken"]' <<< "$API_OUT")
+  ( umask 077; printf 'Панель Remnawave: https://%s\nЛогин: %s\nПароль: %s\n' "$1" "$u" "$p" > "$PI_ADMIN_FILE" )
+  PI_ADMIN_U="$u"; PI_ADMIN_P="$p"
+  if API_TOKEN="$jwt" api POST /api/tokens '{"name":"RemnaPilot","expiresInDays":3650}' \
+     || API_TOKEN="$jwt" api POST /api/tokens '{"tokenName":"RemnaPilot","tokenDescription":"RemnaPilot"}'; then
+    t=$(jget 'j["response"]["token"]' <<< "$API_OUT")
+    [[ -n "$t" ]] && { mkdir -p /etc/rw; ( umask 077; printf '%s\n' "$t" > "$API_CONF" ); }
+  fi
+  return 0
+}
+
+panel_install() { # [sub] — со страницей подписки на своём домене
+  local with_sp=0; [[ "${1:-}" == sub ]] && with_sp=1
   local panel sub sub_env out pw k ok=1 code web dir="$RW_DIR"
   if [[ -f "$dir/.env" ]] || docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
     fail "Панель уже установлена"; cause "уже есть .env или контейнер remnawave ($dir)"
@@ -161,8 +228,13 @@ panel_install() {
   echo
   pi_ask_domain "Домен панели (например panel.example.com)" panel || { echo "  Отменено."; return $RP_CANCEL; }
   echo "  Ссылки подписки можно отдавать с домена панели или с отдельного домена."
-  pi_ask_domain "Домен подписки (Enter — тот же, что у панели: $panel/api/sub)" sub 1 || return $RP_CANCEL
-  [[ "$sub" == "$panel" ]] && sub=""
+  if (( with_sp )); then
+    pi_ask_domain "Домен страницы подписки (например sub.example.com)" sub || { echo "  Отменено."; return $RP_CANCEL; }
+    [[ "$sub" == "$panel" ]] && { fail "Странице подписки нужен свой домен, не домен панели"; return 1; }
+  else
+    pi_ask_domain "Домен подписки (Enter — тот же, что у панели: $panel/api/sub)" sub 1 || return $RP_CANCEL
+    [[ "$sub" == "$panel" ]] && sub=""
+  fi
   DNS_WARN=""; check_dns "$panel"; [[ -n "$sub" ]] && check_dns "$sub"
   dns_confirm || { echo "  Отменено."; return $RP_CANCEL; }
   echo
@@ -172,7 +244,7 @@ panel_install() {
   ask "Выберите веб-сервер [1]"; read -r web
   case "${web:-1}" in 1) web=nginx ;; 2) web=caddy ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
 
-  steps 6
+  steps $(( 7 + with_sp ))
   step "Проверяю сервер: Docker, порты"
   if ! command -v docker >/dev/null; then
     info "Устанавливаю Docker (get.docker.com)..."
@@ -209,59 +281,33 @@ panel_install() {
   wait_healthy remnawave 180 || { fail "Панель не запустилась" container "$(docker logs --tail 60 remnawave 2>&1)"; steps_done; return 1; }
   green "✔ Панель и база работают"
 
-  local le=1
-  if [[ "$web" == caddy ]]; then
-    step "Запускаю Caddy"
-    pi_caddyfile "$panel" "$sub" > "$dir/caddy/Caddyfile"
-    pi_caddy_compose > "$dir/caddy/docker-compose.yml"
-    fw_allow_perm 80; fw_allow_perm 443                       # Caddy продлевает сертификат сам, через 80/443
-    out=$(cd "$dir/caddy" && docker compose up -d 2>&1) || { fail "Caddy не запустился" docker "$out"; steps_done; return 1; }
-    wait_healthy caddy 30 || { fail "Caddy не запустился" container "$(docker logs --tail 30 caddy 2>&1)"; steps_done; return 1; }
+  step "Создаю администратора панели"
+  PI_ADMIN_U=""
+  if pi_admin_create "$panel"; then green "✔ Администратор создан, логин и пароль — в конце установки и в $PI_ADMIN_FILE"
+  else yel "⚠ Администратора создать не удалось (${PI_ADMIN_ERR:-нет ответа}) — создашь при первом входе в панель"; fi
 
-    step "Жду, пока Caddy выпустит сертификат"
-    for k in $(seq 1 30); do
-      curl -s -o /dev/null --max-time 5 --resolve "$panel:443:127.0.0.1" "https://$panel/" && break
-      sleep 2
-    done
-    if curl -s -o /dev/null --max-time 5 --resolve "$panel:443:127.0.0.1" "https://$panel/"; then green "✔ Сертификат выпущен"
-    else
-      le=0
-      yel "⚠ Caddy пока не выпустил сертификат — обычно домен не указывает на сервер или закрыт порт 80/443."
-      todo "проверь A-запись домена и порты у хостера" "логи Caddy: docker logs --tail 30 caddy" "Caddy будет пробовать сам — перезапускать ничего не нужно"
-    fi
-  else
-    step "Запускаю nginx (пока с временным сертификатом)"
-    pi_nginx_conf "$panel" "$sub" > "$dir/nginx/nginx.conf"
-    pi_nginx_compose > "$dir/nginx/docker-compose.yml"
-    # временный самоподписанный сертификат: nginx нужен запущенным, чтобы acme.sh мог его перезагрузить
-    out=$(openssl req -x509 -nodes -newkey rsa:2048 -days 7 -subj "/CN=$panel" \
-            -keyout "$dir/nginx/privkey.key" -out "$dir/nginx/fullchain.pem" 2>&1) \
-      || { fail "Временный сертификат не создался" "" ""; log_tail "$out"; steps_done; return 1; }
-    chmod 600 "$dir/nginx/privkey.key"
-    out=$(cd "$dir/nginx" && docker compose up -d 2>&1) || { fail "nginx не запустился" docker "$out"; steps_done; return 1; }
-    wait_healthy remnawave-nginx 30 || { fail "nginx не запустился" container "$(docker logs --tail 30 remnawave-nginx 2>&1)"; steps_done; return 1; }
-    fw_allow_perm 443                                         # порт 80 для продления откроется сам, на время
-
-    step "Выпускаю сертификат Let's Encrypt"
-    if ! CERT_EXTRA="$sub" issue_cert "$panel"; then
-      le=0
-      yel "⚠ Сертификат Let's Encrypt не выпущен — панель открывается, но браузер предупредит о небезопасном сертификате."
-      todo "выпусти его позже: Панель → Сертификаты → 2"
-    fi
-
-  fi
+  pi_web_up "$web" "$panel" "$sub" "$dir" || { steps_done; return 1; }
 
   step "Проверяю, что панель открывается"
   code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$panel:443:127.0.0.1" "https://$panel/")
   if [[ "$code" =~ ^[23] ]]; then green "✔ https://$panel отвечает (HTTP $code)"
   else yel "⚠ https://$panel ответил HTTP ${code:-нет ответа} — проверь логи: Панель → Логи"; fi
+  if (( with_sp )); then
+    step "Ставлю страницу подписки"
+    printf '\n' | subpage_install >/dev/null 2>&1 && green "✔ Страница подписки: https://$sub" \
+      || yel "⚠ Страница подписки не встала — поставь потом: Установка → Страница подписки"
+  fi
   steps_done "Установка панели"
   echo
   green "Панель:   https://$panel"
   green "Подписка: https://$sub_env/…"
-  echo "  Открой панель в браузере и создай администратора — первый вход регистрирует его."
+  if [[ -n "$PI_ADMIN_U" ]]; then
+    bold "  Логин:  $PI_ADMIN_U"
+    bold "  Пароль: $PI_ADMIN_P"
+    echo "  Сохранено в $PI_ADMIN_FILE (только root). Пароль можно сменить в панели."
+  else echo "  Открой панель в браузере и создай администратора — первый вход регистрирует его."; fi
   echo "  Дальше: Установка → Установка и обновление нод — поставить ноду; Защита → Firewall — закрыть лишние порты."
-  (( le )) || return 1
+  (( PI_LE )) || return 1
 }
 
 # ---------- удаление панели ----------
@@ -315,10 +361,11 @@ panel_uninstall() {
 
   step "Удаляю каталог панели"
   rm -rf "${dir:?}"
+  rm -f "$API_CONF" "$PI_ADMIN_FILE"   # токен и пароль админа от удалённой панели больше не нужны
   if [[ "$(bk_get SCHED off)" != off ]]; then bk_set SCHED off; bk_install_cron; info "Автобэкап выключен — бэкапить больше нечего"; fi
   steps_done "Удаление панели"
   green "✔ Панель удалена."
   echo "  Бэкап: $bk"
-  echo "  Вернуть на этом или другом сервере: Установка → Установить панель,"
+  echo "  Вернуть на этом или другом сервере: Установка → Только панель,"
   echo "  затем распакуй архив в $dir/backups и выбери дамп: Панель → Восстановить из дампа."
 }

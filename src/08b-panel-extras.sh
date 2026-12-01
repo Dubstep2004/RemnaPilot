@@ -185,6 +185,14 @@ sp_status() {
   box_bottom
 }
 
+sp_retarget() { # домен подписки → направить его блок в nginx/Caddy на страницу подписки
+  if [[ "$PROXY_KIND" == nginx ]]; then
+    block_edit "$PROXY_FILE" "$1" 's{proxy_pass\s+[^;]+;}{proxy_pass http://'"$SP_CT"':3010;}g; s{^\s*rewrite\s+[^\n]*api/sub[^\n]*\n}{}mg'
+  else
+    block_edit "$PROXY_FILE" "$1" 's{^\s*rewrite\s+\*\s+/api/sub\{uri\}\s*\n}{}mg; s{reverse_proxy\s+(\*\s+)?\S+}{reverse_proxy * http://'"$SP_CT"':3010}g'
+  fi
+}
+
 subpage_install() {
   need_panel || return 1; need_proxy || return 1
   local panel cur dom new_block=0 d tok out bk c k host_c host_k doms
@@ -230,13 +238,13 @@ subpage_install() {
     else
       ! nginx_blocks | awk -F'\t' -v d="$dom" -v p="$panel" '{n=" "$3" "; if (index(n," "d" ") && index(n," "p" ")) f=1} END{exit !f}' \
         || { fail "Домен подписки в одном блоке nginx с панелью"; todo "раздели их: Домены → Сменить домены"; steps_done; return 1; }
-      block_edit "$PROXY_FILE" "$dom" 's{proxy_pass\s+[^;]+;}{proxy_pass http://'"$SP_CT"':3010;}g; s{^\s*rewrite\s+[^\n]*api/sub[^\n]*\n}{}mg'
+      sp_retarget "$dom"
     fi
   else
     if (( new_block )); then
       printf '\nhttps://%s {\n    encode gzip zstd\n    reverse_proxy * http://%s:3010\n}\n' "$dom" "$SP_CT" >> "$PROXY_FILE"
     else
-      block_edit "$PROXY_FILE" "$dom" 's{^\s*rewrite\s+\*\s+/api/sub\{uri\}\s*\n}{}mg; s{reverse_proxy\s+(\*\s+)?\S+}{reverse_proxy * http://'"$SP_CT"':3010}g'
+      sp_retarget "$dom"
     fi
   fi
   proxy_apply "$bk" || { steps_done; return 1; }
@@ -304,9 +312,25 @@ panel_reinstall() {
   echo "Переустановка: свежие образы и контейнеры, база создаётся заново и заполняется из бэкапа."
   echo "Помогает, когда панель сломалась после обновления, ручных правок или сбоя диска."
   green "Сохранится: пользователи, ноды, хосты, настройки (из бэкапа), .env, домены, сертификаты, nginx/Caddy."
+  local cur="" new="" panel sub
+  if proxy_find && [[ "$PROXY_FILE" == "$dir/nginx/"* || "$PROXY_FILE" == "$dir/caddy/"* ]]; then
+    cur="$PROXY_KIND"; local other; [[ "$cur" == nginx ]] && other=caddy || other=nginx
+    section "ВЕБ-СЕРВЕР"
+    item 1 "Оставить $( [[ $cur == nginx ]] && echo Nginx || echo Caddy)" "как сейчас"
+    item 2 "Поставить $( [[ $other == nginx ]] && echo Nginx || echo Caddy)" "$( [[ $other == nginx ]] && echo "сертификат через acme.sh" || echo "сам выпускает и продлевает сертификат")"
+    ask "Веб-сервер [1]"; read -r a
+    case "${a:-1}" in 1) ;; 2) new="$other" ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+  elif [[ -n "$PROXY_KIND" ]]; then
+    info "Веб-сервер панели установлен не по схеме RemnaPilot — оставляю его как есть."
+  fi
   ask "Переустановить панель? [y/N]"; read -r a; [[ "$a" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  local acc_was=0 bf_was=0 sp_was=0
+  if [[ -n "$new" ]]; then
+    acc_on && acc_was=1; bf_on && bf_was=1; sp_installed && sp_was=1
+    panel=$(detect_old); sub=$(sub_host); [[ "$sub" == "$panel" ]] && sub=""
+  fi
 
-  steps 5
+  steps $( [[ -n "$new" ]] && echo 6 || echo 5 )
   step "Бэкап базы и настроек"
   backup_db reinstall >/dev/null 2>&1 || { fail "Бэкап базы не получился — без него переустанавливать нельзя" db "$BK_ERR"; steps_done; return 1; }
   f=$(ls -1t "$dir"/backups/db-*-reinstall.sql.gz 2>/dev/null | head -1)
@@ -328,8 +352,25 @@ panel_reinstall() {
   RESTORE_FILE="$f" RESTORE_YES=1 restore_db >/dev/null 2>&1 \
     || { fail "Данные не вернулись из бэкапа"; todo "повтори вручную: Панель → Восстановить из дампа → ${f##*/}"; steps_done; return 1; }
 
+  if [[ -n "$new" ]]; then
+    step "Меняю веб-сервер: $cur → $new"
+    if (( bf_was )); then rm -f "$F2B_JAIL" "$F2B_FILTER"; command -v fail2ban-client >/dev/null && fail2ban-client reload >/dev/null 2>&1; fi
+    out=$(cd "$dir/$cur" && docker compose down --rmi all --remove-orphans 2>&1) || log_tail "$out" 3
+    mv "$dir/$cur" "$keep/$cur"
+    info "Старый $cur сохранён: $keep/$cur"
+  fi
+
   step "Запускаю веб-сервер и проверяю"
   stack_up >/dev/null 2>&1
+  if [[ -n "$new" ]]; then
+    pi_web_up "$new" "$panel" "$sub" "$dir" || { todo "вернуть прежний: перенеси $keep/$cur обратно в $dir и запусти docker compose up -d"; steps_done; return 1; }
+    proxy_find
+    if (( sp_was )) && [[ -n "$sub" ]]; then
+      local bk; bk=$(proxy_backup subpage); sp_retarget "$(sub_host)"; proxy_apply "$bk" && green "✔ Страница подписки подключена к $new"
+    fi
+    (( acc_was )) && { acc_apply >/dev/null && green "✔ Закрытый вход в панель перенесён в $new"; }
+    (( bf_was )) && { bf_enable >/dev/null 2>&1 && green "✔ Защита от перебора пароля перенесена в $new" || yel "⚠ Защиту от перебора включи заново: Защита → Защита от перебора пароля"; }
+  fi
   wait_healthy remnawave 120 || { fail "Панель не запустилась после восстановления" container "$(docker logs --tail 60 remnawave 2>&1)"; steps_done; return 1; }
   local code; code=$(panel_code)
   steps_done "Переустановка панели"

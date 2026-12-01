@@ -42,7 +42,25 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.13
+## 🆕 What's new in v2.14
+
+#### ✨ New
+
+- New install types: Panel + node on one server (installs the panel too if missing) · Panel + subscription page · Panel only · Node on this server · Add node to panel · Subscription page
+- Add node to panel: installs the node on another server over SSH (IP or domain), takes SECRET_KEY itself, adds the node to the panel with the chosen profile and waits for it to connect
+- The panel administrator is created during install: a random login and password are shown at the end and saved in /root/remnawave-admin.txt (root only); the API token for RemnaPilot is created right away too
+- Reinstall: Panel + node · Panel · Node · Subscription page — in the "Reinstall" group
+- Reinstall panel: the web server can be changed — keep the current one or install the other (Nginx ↔ Caddy). Domains, subscription, the subscription page, closed login and brute-force protection carry over; the old web server is kept in a copy
+- Selfsteal on Nginx or Caddy, your choice. Nginx: a certificate via certbot, renewal and reload on their own, the site only on 127.0.0.1
+
+#### 🐛 Fixed
+
+- "Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
+- Delete panel: the RemnaPilot API token and the admin password file of the removed panel were left behind
+- Selfsteal: after installing a placeholder site the certificate check always said "not issued"
+
+<details>
+<summary><b>Previous version — v2.13</b></summary>
 
 #### ✨ New
 
@@ -51,23 +69,6 @@ rw
 #### 🔄 Changed
 
 - The "Install" folder is split into groups: Install, Reinstall (panel and node), Removal (node and panel). Numbers in the full list after "Install" moved by 1
-
-<details>
-<summary><b>Previous version — v2.12</b></summary>
-
-#### ✨ New
-
-- Placeholder sites for selfsteal: 12 ready ones (blog, portfolio, photographer, podcast, café, flower studio, IT studio, online school, app landing, documentation, "coming soon", nginx page) in Russian or English, a list grouped by type, or your own site (.html, folder, .zip / .tar.gz). Random name and texts — sites on different nodes don't match. Change it in Nodes → Selfsteal → Change placeholder site, no restart
-
-#### 🚀 Improved
-
-- Node install by domain: the panel's domain can be entered instead of its IP (RemnaPilot finds the IP for the firewall), the node server can be given by domain, and then it is offered as the node domain
-
-#### 🔄 Changed
-
-- Update RemnaPilot: GitHub only — the item checks and updates right away, no "from file" choice (updating from a file is still available as rw --self-update file)
-- The "Install" folder: a new "Removal" group at the bottom — "Remove node" and "Remove panel" next to installation. "Remove node" is no longer hidden in the nodes submenu
-- In the "Other" folder only "Remove RemnaPilot" is left in the "Removal" group. Numbers in the full list after "Install" moved by 2
 
 </details>
 
@@ -128,7 +129,7 @@ rw
 - **Install the panel** from scratch: Nginx or Caddy, certificate, secrets
 - **Panel and node on one server** — the node appears in the panel right away
 - **Subscription page** on its own domain
-- **Reinstall the panel and nodes** keeping all data and settings
+- **Reinstall the panel and nodes** keeping all data and settings, with a web server switch Nginx ↔ Caddy
 - **Multi-panel** — other panel servers from one menu
 - Install a node locally, via SSH or with one command — with a domain check
 - **Forgot the password** — reset with guidance
@@ -155,7 +156,7 @@ rw
 ### 🚫 Nodes: protocols, disguise and blocking
 - **Ready Xray profiles**: Reality, XHTTP, Trojan, Hysteria2 and "all in one"
 - **Hysteria2 on node**: certificate, NET_ADMIN, UDP port — one button
-- **Selfsteal for Reality** — your own site on the node domain, 12 placeholder sites in Russian or English, or your own site
+- **Selfsteal for Reality** — your own site on the node domain, on Nginx or Caddy, 12 placeholder sites in Russian or English, or your own site
 - **Torrent blocking** (Xray rule or Torrent Blocker)
 - **Ad and tracker blocking** for all clients
 - **Reality SNI picker** right on the node: junk filtering, best SNI and backups, set into the profile
