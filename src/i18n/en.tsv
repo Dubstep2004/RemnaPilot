@@ -2339,3 +2339,8 @@ IPv6, BBR, swap	IPv6, BBR, swap
 Подбор SNI: выбранный SNI одной кнопкой прописывается в inbound Reality в панели (serverNames и target)	SNI picker: the chosen SNI is set in the panel's Reality inbound with one button (serverNames and target)
 Меню на английском: в главном экране длинное название папки (Protection) больше не сдвигает колонку с числом пунктов	English menu: a long folder name (Protection) no longer shifts the item-count column on the main screen
 README: новые скриншоты — меню папками, папка «Ноды», подбор SNI, темы и «Что нового»	README: new screenshots — folder menu, the Nodes folder, SNI picker, themes and What's new
+Папка «Установка»: внизу новая группа «Удаление» — «Удалить ноду» и «Удалить панель» рядом с установкой. «Удалить ноду» больше не спрятано в подменю нод	The "Install" folder: a new "Removal" group at the bottom — "Remove node" and "Remove panel" next to installation. "Remove node" is no longer hidden in the nodes submenu
+В папке «Прочее» в группе «Удаление» остался только «Удалить RemnaPilot». Номера в полном списке после «Установки» сдвинулись на 2	In the "Other" folder only "Remove RemnaPilot" is left in the "Removal" group. Numbers in the full list after "Install" moved by 2
+панель, ноды, удаление	panel, nodes, removal
+контейнер, образ и каталог ноды	container, image and node directory
+@НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 35	-

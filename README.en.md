@@ -42,7 +42,15 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.11.1
+## 🆕 What's new in v2.12
+
+#### 🔄 Changed
+
+- The "Install" folder: a new "Removal" group at the bottom — "Remove node" and "Remove panel" next to installation. "Remove node" is no longer hidden in the nodes submenu
+- In the "Other" folder only "Remove RemnaPilot" is left in the "Removal" group. Numbers in the full list after "Install" moved by 2
+
+<details>
+<summary><b>Previous version — v2.11.1</b></summary>
 
 #### 🐛 Fixed
 
@@ -51,20 +59,6 @@ rw
 #### 🔄 Changed
 
 - README: new screenshots — folder menu, the Nodes folder, SNI picker, themes and What's new
-
-<details>
-<summary><b>Previous version — v2.11</b></summary>
-
-#### ✨ New
-
-- SNI picker: a summary with the best SNI and backups, a check against the list of sites unavailable from Russia, and a ready list of popular sites when there are no neighbors
-- SNI picker: the chosen SNI is set in the panel's Reality inbound with one button (serverNames and target)
-
-#### 🚀 Improved
-
-- SNI picker: the check runs on the node itself over SSH — where Reality will run, not on the panel server
-- SNI picker: junk is filtered out — service names, hashes, IP-based names (nip.io), other people's VPN domains; a neighbor's domain must point to its IP in DNS and have a real certificate
-- SNI picker: all candidates are checked in parallel, ✔ first by ping, then ⚠ with the reason; unsuitable ones in one line. Lines fit the window
 
 </details>
 

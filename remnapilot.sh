@@ -54,7 +54,7 @@ set -o pipefail
 export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # cron даёт урезанный PATH
 RP_NAME="RemnaPilot"
 RP_CANCEL=10        # код «отменено пользователем»: не успех и не ошибка (журнал пишет «отменено»)
-RP_VERSION="2.11.1"
+RP_VERSION="2.12"
 CERT_METHOD="${CERT_METHOD:-}"
 STOPPED_CT=(); STOPPED_SVC=(); FW_OPENED=()
 
@@ -5938,6 +5938,8 @@ theme_swatch() { # цветные блоки темы
 
 # ---------- версия ----------
 RP_CHANGELOG=(
+  "2.12|change|Папка «Установка»: внизу новая группа «Удаление» — «Удалить ноду» и «Удалить панель» рядом с установкой. «Удалить ноду» больше не спрятано в подменю нод"
+  "2.12|change|В папке «Прочее» в группе «Удаление» остался только «Удалить RemnaPilot». Номера в полном списке после «Установки» сдвинулись на 2"
   "2.11.1|fix|Меню на английском: в главном экране длинное название папки (Protection) больше не сдвигает колонку с числом пунктов"
   "2.11.1|change|README: новые скриншоты — меню папками, папка «Ноды», подбор SNI, темы и «Что нового»"
   "2.11|improve|Подбор SNI: проверка идёт на самой ноде по SSH — там, где будет Reality, а не на сервере панели"
@@ -6745,6 +6747,7 @@ item_info() {
     48) echo "Блокировка торрентов|" ;;
     49) echo "Блокировка рекламы и трекеров|" ;;
     51) echo "Готовые профили Xray|Reality · XHTTP · Trojan · Hysteria2" ;;
+    53) echo "Удалить ноду|контейнер, образ и каталог ноды" ;;
     52) echo "Hysteria2 на ноде|Let's Encrypt · NET_ADMIN · UDP-порт" ;;
     50) echo "IPv6|$( [[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null)" == 1 ]] && echo выключен || echo включён)" ;;
   esac
@@ -6752,13 +6755,13 @@ item_info() {
 
 # Папки: название|подсказка|пункты. «@ГРУППА» — подзаголовок внутри папки («_» — пробел).
 MENU_SECTIONS=(
-  "Установка|панель, ноды, подписка|36 41 13 42 43"
+  "Установка|панель, ноды, удаление|@УСТАНОВКА 36 41 13 42 43 @УДАЛЕНИЕ 53 39"
   "Домены|смена, домен ноды, откат|1 37 2 3 4"
   "Панель|обновления, база, логи|@УПРАВЛЕНИЕ 5 6 7 8 9 @БАЗА 11 32 12 @ПЕРЕНОС_И_СЕРВЕРЫ 23 44"
   "Защита|вход, пароль, firewall|@ПАНЕЛЬ 45 46 38 10 @СЕРВЕР 17 18"
   "Ноды|профили Xray, Hysteria2|@СОСТОЯНИЕ 14 24 @ПРОТОКОЛЫ 51 52 47 25 @БЛОКИРОВКИ 48 49 @ИНСТРУМЕНТЫ 15 16"
   "Сервер|IPv6, BBR, swap|50 19 20 21 22"
-  "Прочее|оформление, язык|@НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 39 35"
+  "Прочее|оформление, язык|@НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 35"
 )
 MENU_ICONS=("📦" "🌐" "🔧" "🔐" "📡" "💻" "🎨")
 
@@ -6838,6 +6841,7 @@ run_item() { # внутренний номер пункта → действие
     49) ads_menu ;;
     50) ipv6_menu ;;
     51) xt_menu ;;
+    53) screen "Удаление ноды"; echo; run_action "Удаление ноды" node_uninstall; pause ;;
     52) screen "Hysteria2 на ноде"; echo; run_action "Hysteria2 на ноде" hy2_menu; pause ;;
     28) install_cmd; pause ;;
     29) change_dir; pause ;;
@@ -9467,4 +9471,9 @@ IPv6, BBR, swap	IPv6, BBR, swap
 Подбор SNI: выбранный SNI одной кнопкой прописывается в inbound Reality в панели (serverNames и target)	SNI picker: the chosen SNI is set in the panel's Reality inbound with one button (serverNames and target)
 Меню на английском: в главном экране длинное название папки (Protection) больше не сдвигает колонку с числом пунктов	English menu: a long folder name (Protection) no longer shifts the item-count column on the main screen
 README: новые скриншоты — меню папками, папка «Ноды», подбор SNI, темы и «Что нового»	README: new screenshots — folder menu, the Nodes folder, SNI picker, themes and What's new
+Папка «Установка»: внизу новая группа «Удаление» — «Удалить ноду» и «Удалить панель» рядом с установкой. «Удалить ноду» больше не спрятано в подменю нод	The "Install" folder: a new "Removal" group at the bottom — "Remove node" and "Remove panel" next to installation. "Remove node" is no longer hidden in the nodes submenu
+В папке «Прочее» в группе «Удаление» остался только «Удалить RemnaPilot». Номера в полном списке после «Установки» сдвинулись на 2	In the "Other" folder only "Remove RemnaPilot" is left in the "Removal" group. Numbers in the full list after "Install" moved by 2
+панель, ноды, удаление	panel, nodes, removal
+контейнер, образ и каталог ноды	container, image and node directory
+@НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 35	-
 __RP_EN_END__
