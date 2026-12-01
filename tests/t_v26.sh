@@ -32,7 +32,7 @@ inst() { # каталог, ввод → вывод установки
 }
 o=$(inst "$T/rw1" 'panel.example.com\nsub.example.com\n1\n')
 out_has "nginx: установка прошла" "rc=0" "$o"
-out_has "nginx: шаги 6/6" "6/6" "$o"
+out_has "nginx: шаги 7/7" "7/7" "$o"
 out_has "nginx: сертификат на оба домена" "ISSUE panel.example.com extra=sub.example.com" "$o"
 E="$T/rw1/.env"
 check "секреты заменены случайными (128 hex)" 'grep -qE "^APP_SECRET=[0-9a-f]{128}$" "$E" && grep -qE "^JWT_AUTH_SECRET=[0-9a-f]{128}$" "$E" && ! grep -q change_me "$E"'

@@ -46,11 +46,16 @@ rw
 
 #### ✨ New
 
+- New install types: Panel + node on one server (installs the panel too if missing) · Panel + subscription page · Panel only · Node on this server · Add node to panel · Subscription page
+- Add node to panel: installs the node on another server over SSH (IP or domain), takes SECRET_KEY itself, adds the node to the panel with the chosen profile and waits for it to connect
+- The panel administrator is created during install: a random login and password are shown at the end and saved in /root/remnawave-admin.txt (root only); the API token for RemnaPilot is created right away too
+- Reinstall: Panel + node · Panel · Node · Subscription page — in the "Reinstall" group
 - Reinstall panel: the web server can be changed — keep the current one or install the other (Nginx ↔ Caddy). Domains, subscription, the subscription page, closed login and brute-force protection carry over; the old web server is kept in a copy
 - Selfsteal on Nginx or Caddy, your choice. Nginx: a certificate via certbot, renewal and reload on their own, the site only on 127.0.0.1
 
 #### 🐛 Fixed
 
+- "Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
 - Selfsteal: after installing a placeholder site the certificate check always said "not issued"
 
 <details>

@@ -42,10 +42,15 @@ mkdir -p /etc/rw; touch "$HOME/.rw-nocmd"
 # Let's Encrypt для .test не выпустит → на «другой способ?» отвечаем 0 — панель остаётся с временным сертификатом
 out=$(printf 'panel.rp-live.test\nsub.rp-live.test\ny\n1\n0\n' | fn 'apply_ui; panel_install; echo "rc=$?"')
 noerr "установка панели" "$out"
-printf '%s\n' "$out" | grep -E '/6|✔|✖|⚠|rc=' | sed 's/^/      │ /'
-has "шаги установки 6/6" "6/6" "$out"
+printf '%s\n' "$out" | grep -E '/7|✔|✖|⚠|rc=' | sed 's/^/      │ /'
+has "шаги установки 7/7" "7/7" "$out"
 has "честно: сертификат не выпущен (домен .test)" "Сертификат Let's Encrypt не выпущен" "$out"
 check "панель запустилась" panel_up
+has "v2.14: администратор создан сам" "Администратор создан" "$out"
+ADMU=$(sed -n 's/^Логин: //p' /root/remnawave-admin.txt 2>/dev/null); APASS=$(sed -n 's/^Пароль: //p' /root/remnawave-admin.txt 2>/dev/null)
+check "…логин и пароль показаны в конце" '[[ -n "$ADMU" ]] && grep -q "Логин:  $ADMU" <<< "$out"'
+check "…файл с паролем только для root" '[[ "$(stat -c %a /root/remnawave-admin.txt)" == 600 ]]'
+check "…API-токен RemnaPilot создан" '[[ -s /etc/rw/api.token ]]'
 check "nginx запущен" '[[ "$(docker inspect -f "{{.State.Status}}" remnawave-nginx 2>/dev/null)" == running ]]'
 check "конфиг nginx правильный (nginx -t)" 'docker exec remnawave-nginx nginx -t >/dev/null 2>&1'
 check "секреты случайные" '[[ "$(envv APP_SECRET)" =~ ^[0-9a-f]{128}$ ]]'
@@ -178,11 +183,11 @@ has "журнал по дням" "Сегодня," "$out"
 # ─────────────────────────────────────────────────────────────
 sec "v2.8: доступ к API (логин админа → токен)"
 API="http://127.0.0.1:3000"; H=(-H "X-Forwarded-For: 127.0.0.1" -H "X-Forwarded-Proto: https" -H "Content-Type: application/json")
-APASS="RpLive-Passw0rd-$(openssl rand -hex 8)A1"
-reg=$(curl -s "${H[@]}" -d "{\"username\":\"rpadmin\",\"password\":\"$APASS\"}" "$API/api/auth/register")
-check "админ зарегистрирован через API" 'grep -q accessToken <<< "$reg"' || echo "      │ $reg" | head -c 300
-out=$(printf '\nrpadmin\nwrong-password\n' | fn 'apply_ui; api_ready; echo "rc=$?"'); has "неверный пароль — понятно" "неверный логин или пароль" "$out"
-out=$(printf '\nrpadmin\n%s\n' "$APASS" | fn 'apply_ui; api_ready; echo "rc=$?"'); noerr "api_ready" "$out"
+rm -f /etc/rw/api.token   # проверяем вход логином и паролем админа, созданного установкой
+reg=$(curl -s "${H[@]}" -d "{\"username\":\"$ADMU\",\"password\":\"$APASS\"}" "$API/api/auth/login")
+check "админ из установки входит через API" 'grep -q accessToken <<< "$reg"' || echo "      │ $reg" | head -c 300
+out=$(printf '\n%s\nwrong-password\n' "$ADMU" | fn 'apply_ui; api_ready; echo "rc=$?"'); has "неверный пароль — понятно" "неверный логин или пароль" "$out"
+out=$(printf '\n%s\n%s\n' "$ADMU" "$APASS" | fn 'apply_ui; api_ready; echo "rc=$?"'); noerr "api_ready" "$out"
 has "токен создан и сохранён" "Доступ к API сохранён" "$out"
 check "…файл токена только для root" '[[ "$(stat -c %a /etc/rw/api.token)" == 600 ]]'
 out=$(fn 'api GET /api/keygen && echo "OK $API_CODE"'); has "API отвечает с сохранённым токеном" "OK 200" "$out"

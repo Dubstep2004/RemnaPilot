@@ -5,7 +5,7 @@ net_gw() { docker network inspect remnawave-network -f '{{range .IPAM.Config}}{{
 
 panel_node_local() {
   need_panel || return 1
-  if node_dir >/dev/null 2>&1; then fail "Нода на этом сервере уже стоит ($(node_dir))"; todo "обновить: Панель → Обновления" "удалить: Установка → Установка и обновление нод → Удалить ноду"; return 1; fi
+  if node_dir >/dev/null 2>&1; then fail "Нода на этом сервере уже стоит ($(node_dir))"; todo "обновить: Панель → Обновления" "удалить: Установка → Удалить ноду"; return 1; fi
   local port gw sub key profs n pick puuid pname ports inb name body uuid i st web443 log
   gw=$(net_gw Gateway); sub=$(net_gw Subnet)
   [[ -n "$gw" ]] || { fail "Не нашёл docker-сеть remnawave-network"; cause "панель запущена не по инструкции docs.rw"; return 1; }
@@ -609,4 +609,89 @@ ipv6_menu() {
       0|q|"") return ;;
     esac
   done
+}
+
+# ---------- добавить ноду в панель: установка по SSH + регистрация через API ----------
+pn_pick_profile() { # → PN_PUUID PN_PNAME PN_INB PN_PORTS; 0 — выбран
+  local profs n pick i name
+  api GET /api/config-profiles || { fail "Не получил профили конфигурации"; cause "$(api_msg)"; return 1; }
+  profs=$(jget '"\n".join(p["uuid"]+"\t"+p["name"]+"\t"+",".join(i["uuid"] for i in p.get("inbounds",[]))+"\t"+" ".join(str(i.get("port")) for i in p.get("inbounds",[])) for p in j["response"]["configProfiles"])' <<< "$API_OUT")
+  [[ -n "$profs" ]] || { fail "В панели нет профиля конфигурации"; todo "создай его: Ноды → Готовые профили Xray"; return 1; }
+  n=$(wc -l <<< "$profs")
+  if (( n > 1 )); then
+    section "ПРОФИЛЬ КОНФИГУРАЦИИ"
+    i=0; while IFS=$'\t' read -r _ name _ _; do i=$((i+1)); item $i "$name"; done <<< "$profs"
+    ask "Профиль [1]"; read -r pick; pick="${pick:-1}"
+    [[ "$pick" =~ ^[0-9]+$ ]] && (( pick >= 1 && pick <= n )) || { echo "  Отменено."; return $RP_CANCEL; }
+  else pick=1; fi
+  IFS=$'\t' read -r PN_PUUID PN_PNAME PN_INB PN_PORTS <<< "$(sed -n "${pick}p" <<< "$profs")"
+}
+
+pn_register() { # имя, адрес, порт → нода в панели, ждём подключения; PN_UUID
+  local body i st
+  body=$(N="$1" A="$2" P="$3" U="$PN_PUUID" I="$PN_INB" python3 -c 'import json,os
+print(json.dumps({"name":os.environ["N"][:30],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":"XX",
+ "configProfile":{"activeConfigProfileUuid":os.environ["U"],"activeInbounds":[x for x in os.environ["I"].split(",") if x]}}))')
+  api POST /api/nodes "$body" || { fail "Нода не добавилась в панель"; cause "$(api_msg)"; todo "добавь вручную: панель → Ноды → + , адрес $2, порт $3"; return 1; }
+  PN_UUID=$(jget 'j["response"]["uuid"]' <<< "$API_OUT")
+  green "✔ В панели: «$1» ($2:$3), профиль «$PN_PNAME»"
+  step "Жду, пока панель подключится к ноде"
+  for i in $(seq 1 20); do
+    api GET "/api/nodes/$PN_UUID" && st=$(jget 'j["response"]["isConnected"]' <<< "$API_OUT")
+    [[ "$st" == true ]] && break; sleep 3
+  done
+  if [[ "$st" == true ]]; then green "✔ Нода онлайн"
+  else st=$(jget 'j["response"].get("lastStatusMessage") or ""' <<< "$API_OUT"); yel "⚠ Панель пока не подключилась к ноде: $st"
+       todo "проверь, что порт ноды открыт для IP панели" "логи ноды: docker logs --tail 30 remnanode"; fi
+}
+
+node_add_remote() {
+  need_panel || return 1
+  api_ready || return $?
+  local host sport hh nport dom name key pip log rc addr a
+  echo "Поставлю ноду на другой сервер по SSH и сразу добавлю её в панель — SECRET_KEY копировать не нужно."
+  ask "Сервер ноды (user@IP или домен, по умолчанию root@)"; read -r host; [[ -n "$host" ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  [[ "$host" == *@* ]] || host="root@$host"; hh="${host#*@}"
+  ask "SSH-порт [22]"; read -r sport; sport="${sport:-22}"
+  [[ "$sport" =~ ^[0-9]+$ ]] || { fail "Некорректный порт: $sport"; return 1; }
+  ask "Порт ноды (NODE_PORT) [2222]"; read -r nport; nport="${nport:-2222}"
+  [[ "$nport" =~ ^[0-9]+$ ]] && (( nport > 0 && nport < 65536 )) || { fail "Некорректный порт: $nport"; return 1; }
+  local defd=""; [[ "$hh" =~ ^[0-9.]+$ || "$hh" == *:* ]] || defd="$hh"
+  ask "Домен ноды${defd:+ [$defd]} (Enter — ${defd:+этот, }без домена — по IP)"; read -r dom; dom=$(clean_domain "${dom:-$defd}")
+  [[ -z "$dom" ]] || valid_domain "$dom" || { fail "«$dom» — не похоже на домен"; return 1; }
+  name="${dom:-$hh}"; ask "Имя ноды в панели [$name]"; read -r a; name="${a:-$name}"
+  pn_pick_profile || return $?
+  pip=$(curl -4 -s --max-time 5 https://ifconfig.me)
+
+  steps 3
+  step "Ставлю ноду на $hh"
+  api GET /api/keygen; key=$(jget 'j["response"].get("secretKey") or j["response"].get("pubKey")' <<< "$API_OUT")
+  [[ -n "$key" ]] || { fail "Панель не отдала SECRET_KEY"; cause "$(api_msg)"; steps_done; return 1; }
+  log=$(mktemp)
+  node_script "$nport" "$key" "$pip" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -p "$sport" "$host" "$(ssh_target "$host")" >"$log" 2>&1
+  rc=$?
+  (( rc == 0 )) || { fail "Нода не установилась на $hh"; why_first "$(tail -c 8000 "$log")" ssh docker apt; rm -f "$log"; steps_done; return 1; }
+  rm -f "$log"; green "✔ Нода установлена, порт $nport открыт только для панели (${pip:-?})"
+  node_list_add "${name// /_}" "$host" "$sport" >/dev/null 2>&1
+
+  step "Добавляю ноду в панель"
+  addr="${dom:-$(ip_of "$hh")}"; addr="${addr:-$hh}"
+  [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
+  pn_register "$name" "$addr" "$nport" || { steps_done; return 1; }
+  steps_done "Нода в панели"
+}
+
+panel_node_install() { # «Панель + нода на одном сервере»: нет панели — сначала ставим её
+  if [[ ! -f "$RW_DIR/.env" ]]; then
+    info "Панели на этом сервере ещё нет — сначала поставлю её, потом ноду."
+    panel_install || return $?
+    echo
+  fi
+  panel_node_local
+}
+
+panel_node_reinstall() { # «Переустановить панель + ноду»
+  panel_reinstall || return $?
+  node_dir >/dev/null 2>&1 || { yel "⚠ Ноды на этом сервере нет — переустановил только панель."; return 0; }
+  echo; NR_YES=1 TARGETS_FORCE=local node_reinstall
 }
