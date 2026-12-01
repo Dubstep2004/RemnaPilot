@@ -42,7 +42,18 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.12
+## 🆕 What's new in v2.13
+
+#### ✨ New
+
+- Reinstall node: Install → Reinstall node. A fresh image and a new container; docker-compose, SECRET_KEY and the port are kept — the node stays in the panel. Here or on nodes over SSH, several at once
+
+#### 🔄 Changed
+
+- The "Install" folder is split into groups: Install, Reinstall (panel and node), Removal (node and panel). Numbers in the full list after "Install" moved by 1
+
+<details>
+<summary><b>Previous version — v2.12</b></summary>
 
 #### ✨ New
 
@@ -57,17 +68,6 @@ rw
 - Update RemnaPilot: GitHub only — the item checks and updates right away, no "from file" choice (updating from a file is still available as rw --self-update file)
 - The "Install" folder: a new "Removal" group at the bottom — "Remove node" and "Remove panel" next to installation. "Remove node" is no longer hidden in the nodes submenu
 - In the "Other" folder only "Remove RemnaPilot" is left in the "Removal" group. Numbers in the full list after "Install" moved by 2
-
-<details>
-<summary><b>Previous version — v2.11.1</b></summary>
-
-#### 🐛 Fixed
-
-- English menu: a long folder name (Protection) no longer shifts the item-count column on the main screen
-
-#### 🔄 Changed
-
-- README: new screenshots — folder menu, the Nodes folder, SNI picker, themes and What's new
 
 </details>
 
@@ -128,7 +128,7 @@ rw
 - **Install the panel** from scratch: Nginx or Caddy, certificate, secrets
 - **Panel and node on one server** — the node appears in the panel right away
 - **Subscription page** on its own domain
-- **Reinstall the panel** keeping all data
+- **Reinstall the panel and nodes** keeping all data and settings
 - **Multi-panel** — other panel servers from one menu
 - Install a node locally, via SSH or with one command — with a domain check
 - **Forgot the password** — reset with guidance
