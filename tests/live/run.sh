@@ -372,18 +372,19 @@ check "настройки сохранились (сертификат и NET_AD
 for i in $(seq 1 20); do st=$(fn 'api GET /api/nodes >/dev/null; echo "$API_OUT"' | python3 -c 'import json,sys; print(" ".join(n["name"]+":"+str(n["isConnected"]) for n in json.load(sys.stdin)["response"]))'); grep -q "local:True" <<< "$st" && break; sleep 3; done
 check "панель снова видит ноду" 'grep -q "local:True" <<< "$st"'
 
-sec "v2.15: переустановка ноды — веб-сервер Nginx со случайным сайтом, потом убрать"
-out=$(printf '1\n3\ny\nss3.rp-live.test\n0\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); noerr "переустановка с Nginx" "$out"
+sec "v2.15: переустановка ноды на сервере с панелью — сайт через веб-сервер панели, потом убрать"
+out=$(printf '1\n3\ny\nss3.rp-live.test\n0\n0\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); noerr "переустановка с сайтом" "$out"
 printf '%s\n' "$out" | grep -E '✔|✖|⚠|rc=' | sed 's/^/      │ /'
 has "нода переустановлена" "нода переустановлена" "$out"
-has "Nginx с сайтом поставлен" "Nginx работает" "$out"
+has "панель здесь же — сайт через её веб-сервер" "отдаст её веб-сервер" "$out"
 has "сайт-заглушка выбран случайно и подсказано, как сменить" "Сменить сайт-заглушку" "$out"
-check "контейнер selfsteal на nginx" '[[ "$(docker inspect -f "{{.Config.Image}}" selfsteal 2>/dev/null)" == nginx:* ]]'
-check "сайт-заглушка записан" '[[ -s /opt/selfsteal/html/index.html ]] && ! grep -q "Welcome to nginx" /opt/selfsteal/html/index.html'
-out=$(printf '1\n1\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); has "повторно: текущий веб-сервер показан" "Оставить как есть" "$out"
-check "…и остался на месте" '[[ "$(docker inspect -f "{{.State.Status}}" selfsteal 2>/dev/null)" == running ]]'
-out=$(printf '1\n4\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); has "веб-сервер убран" "Веб-сервер с сайтом-заглушкой убран" "$out"
-check "контейнер selfsteal удалён" '! docker ps -a --format "{{.Names}}" | grep -qx selfsteal'
+check "отдельного контейнера selfsteal нет" '! docker ps -a --format "{{.Names}}" | grep -qx selfsteal'
+check "сайт на 127.0.0.1:8443" 'curl -sk --max-time 5 --resolve ss3.rp-live.test:8443:127.0.0.1 https://ss3.rp-live.test:8443/ | grep -qi "<html"'
+out=$(printf '1\n1\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); has "повторно: показан «веб-сервер панели»" "веб-сервер панели" "$out"
+check "…и сайт на месте" 'grep -q rp-selfsteal /opt/remnawave/nginx/nginx.conf'
+out=$(printf '1\n4\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); has "сайт убран" "убран из веб-сервера панели" "$out"
+check "блок и порт 8443 убраны" '! grep -q rp-selfsteal /opt/remnawave/nginx/nginx.conf && ! grep -q 8443 /opt/remnawave/nginx/docker-compose.yml'
+check "nginx панели работает" 'docker exec remnawave-nginx nginx -t >/dev/null 2>&1'
 check "нода работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnanode 2>/dev/null)" == running ]]'
 
 sec "v2.9: готовые профили Xray — всё в одном (Reality + XHTTP + Hysteria2)"

@@ -2538,3 +2538,23 @@ WARP на ноде — ChatGPT, Gemini, Netflix через Cloudflare? [y/N]	WAR
 сайт-заглушка слушает 127.0.0.1:	the placeholder site listens on 127.0.0.1:
 освободи порт и запусти ещё раз	free the port and run again
 (снаружи не виден)	(not visible from outside)
+нужен он, чтобы получить сертификат	needs it to get a certificate
+освободи порт 80 на ноде и запусти ещё раз: Ноды → Selfsteal для Reality → Установить	free port 80 on the node and run again: Nodes → Selfsteal for Reality → Install
+панель на этом же сервере — сайт может отдавать её веб-сервер: Установка → Панель + нода на одном сервере	the panel is on this server — its web server can serve the site: Install → Panel + node on one server
+Домен ноды для сайта-заглушки (Enter — без сайта)	Node domain for the placeholder site (Enter — no site)
+Панель на этом же сервере — сайт-заглушку отдаст её веб-сервер на 127.0.0.1:	The panel is on this server — its web server will serve the placeholder site on 127.0.0.1:
+Порт 80 занимает docker-контейнер «	Port 80 is used by docker container «
+Порт 80 занимает служба «	Port 80 is used by service «
+Порт 80 занимает процесс «	Port 80 is used by process «
+» — остановить его сам RemnaPilot не может.	» — RemnaPilot cannot stop it by itself.
+Это веб-сервер или контейнер Remnawave — его не трогаю.	This is a Remnawave web server or container — leaving it alone.
+Остановить «	Stop «
+» и продолжить? Он не будет запускаться сам [y/N]	» and continue? It will not start on its own [y/N]
+⚠ Не получилось остановить «	⚠ Could not stop «
+» остановлен	» stopped
+Вернуть:	Restore:
+Порт 80 занят — показываю, кем, и предлагаю остановить его (docker-контейнер или службу) прямо из установки	Port 80 busy — shows what holds it and offers to stop it (docker container or service) right from the install
+Установка ноды на сервере с панелью: сайт-заглушку отдаёт веб-сервер панели на 127.0.0.1:8443, а не отдельный Caddy или Nginx на порту 80	Node install on the panel server: the placeholder site is served by the panel web server on 127.0.0.1:8443, not a separate Caddy or Nginx on port 80
+Проверка домена ноды при установке показывалась дважды	The node domain check was shown twice during install
+Сайт-заглушку уже отдаёт веб-сервер панели — оставляю	The panel web server already serves the placeholder site — keeping it
+веб-сервер панели	panel web server

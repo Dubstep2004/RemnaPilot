@@ -54,7 +54,7 @@ set -o pipefail
 export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # cron даёт урезанный PATH
 RP_NAME="RemnaPilot"
 RP_CANCEL=10        # код «отменено пользователем»: не успех и не ошибка (журнал пишет «отменено»)
-RP_VERSION="2.15"
+RP_VERSION="2.16"
 CERT_METHOD="${CERT_METHOD:-}"
 STOPPED_CT=(); STOPPED_SVC=(); FW_OPENED=()
 
@@ -4846,17 +4846,29 @@ selfsteal_install() {
     [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
     ss_pick_kind || { echo "  Отменено."; return $RP_CANCEL; }
   fi
-  [[ "$t" == local ]] && node_domain_check "$dom" "$(curl -4 -s --max-time 5 https://ifconfig.me)" || node_domain_check "$dom" "$(ip_of "$(cut -d'|' -f2 <<< "$t" | cut -d@ -f2)")"
+  if [[ -z "${SS_RANDOM:-}" ]]; then   # при установке ноды домен уже проверен
+    [[ "$t" == local ]] && node_domain_check "$dom" "$(curl -4 -s --max-time 5 https://ifconfig.me)" || node_domain_check "$dom" "$(ip_of "$(cut -d'|' -f2 <<< "$t" | cut -d@ -f2)")"
+  fi
 
   steps 3
   local tn; tn=$(target_name "$t")
   step "Ставлю $W с сайтом на $tn"
-  if [[ "$web" == nginx ]]; then out=$(run_on "$t" "$(selfsteal_nginx_script "$dom" "$port")" 2>&1 </dev/null)
-  else out=$(run_on "$t" "$(selfsteal_script "$dom" "$port")" 2>&1 </dev/null); fi
+  local try o80
+  for try in 1 2; do
+    if [[ "$web" == nginx ]]; then out=$(run_on "$t" "$(selfsteal_nginx_script "$dom" "$port")" 2>&1 </dev/null)
+    else out=$(run_on "$t" "$(selfsteal_script "$dom" "$port")" 2>&1 </dev/null); fi
+    [[ "$out" == *RP:BUSY80* && $try == 1 ]] || break
+    yel "⚠ Порт 80 занят — $W нужен он, чтобы получить сертификат"
+    o80=$(run_on "$t" "$(port80_owner_script)" 2>/dev/null </dev/null)
+    port80_free "$t" "$o80" || break
+  done
   inst="$out"
   case "$out" in
     *RP:NODOCKER*) fail "На сервере нет Docker"; todo "сначала поставь ноду: Установка → Установка и обновление нод"; steps_done; return 1 ;;
-    *RP:BUSY80*)   fail "Порт 80 занят: ${out##*RP:BUSY80 }"; cause "$W нужен порт 80, чтобы получить сертификат"; todo "освободи порт 80 на ноде"; steps_done; return 1 ;;
+    *RP:BUSY80*)   fail "Порт 80 занят: ${out##*RP:BUSY80 }"; cause "$W нужен порт 80, чтобы получить сертификат"
+                   todo "освободи порт 80 на ноде и запусти ещё раз: Ноды → Selfsteal для Reality → Установить"
+                   [[ "$t" == local && -f "$RW_DIR/.env" ]] && todo "панель на этом же сервере — сайт может отдавать её веб-сервер: Установка → Панель + нода на одном сервере"
+                   steps_done; return 1 ;;
     *RP:BUSYPORT*) fail "Порт $port занят"; todo "выбери другой внутренний порт"; steps_done; return 1 ;;
   esac
   [[ "$out" == *RP:VALID* ]] || { fail "$W не запустился" docker "$out"; steps_done; return 1; }
@@ -5003,6 +5015,12 @@ node_web_ask() { # → NODE_WEB: caddy | nginx | пусто (без веб-се�
 
 node_web_up() { # цель (local | имя|user@host|порт), домен ноды — Nginx/Caddy со случайным сайтом-заглушкой
   [[ -n "${NODE_WEB:-}" ]] || return 0
+  if [[ "$1" == local ]] && [[ -f "$RW_DIR/.env" ]] && proxy_find; then   # панель здесь же: порты 80/443 у её веб-сервера
+    local d="$2"
+    [[ -n "$d" ]] || { pi_ask_domain "Домен ноды для сайта-заглушки (Enter — без сайта)" d 1 || return 0; [[ -n "$d" ]] || return 0; }
+    info "Панель на этом же сервере — сайт-заглушку отдаст её веб-сервер на 127.0.0.1:$SS_PANEL_PORT"
+    panel_selfsteal_up "$d"; return
+  fi
   echo; bold "Ставлю $([[ $NODE_WEB == nginx ]] && echo Nginx || echo Caddy) с сайтом-заглушкой на ноду"
   SS_T="$1" SS_WEB="$NODE_WEB" SS_DOM="$2" SS_RANDOM=1 selfsteal_install
 }
@@ -5012,11 +5030,12 @@ ss_info_script() { echo "[ -d $SS_DIR ] || { echo RP:NOSS; exit 0; }; d=\$(cat $
 node_reweb_ask() { # цель → NODE_REWEB: keep | caddy | nginx | none; NODE_REWEB_DOM — домен сайта
   local out cw="" cd="" c
   out=$(run_on "$1" "$(ss_info_script)" 2>/dev/null </dev/null)
-  [[ "$out" =~ RP:SS\ ([a-z]+)\ ?([^[:space:]]*) ]] && { cw="${BASH_REMATCH[1]}"; cd="${BASH_REMATCH[2]}"; }
+  [[ "$out" =~ RP:SS\ ([a-z-]+)\ ?([^[:space:]]*) ]] && { cw="${BASH_REMATCH[1]}"; cd="${BASH_REMATCH[2]}"; }
   NODE_REWEB_DOM="$cd"
   section "ВЕБ-СЕРВЕР НА НОДЕ (SELFSTEAL)"
   if [[ -n "$cw" ]]; then
-    item 1 "Оставить как есть" "$([[ $cw == nginx ]] && echo Nginx || echo Caddy)${cd:+ · $cd}"
+    local cl=Caddy; [[ "$cw" == nginx ]] && cl=Nginx; [[ "$cw" == panel-* ]] && cl="веб-сервер панели"
+    item 1 "Оставить как есть" "$cl${cd:+ · $cd}"
     item 2 "Caddy" "со случайным сайтом-заглушкой"; item 3 "Nginx" "со случайным сайтом-заглушкой"
     item 4 "Убрать веб-сервер" "сайт-заглушка удалится"
   else
@@ -5037,9 +5056,11 @@ node_reweb_apply() { # цель, keep|caddy|nginx|none
   local out
   case "$2" in
     keep) return 0 ;;
-    none) out=$(run_on "$1" "$(selfsteal_rm_script)" 2>&1 </dev/null)
+    none) if [[ "$1" == local ]] && ss_panel_on; then panel_selfsteal_rm; return; fi
+          out=$(run_on "$1" "$(selfsteal_rm_script)" 2>&1 </dev/null)
           [[ "$out" == *RP:REMOVED* ]] && green "✔ Веб-сервер с сайтом-заглушкой убран" || { yel "⚠ Веб-сервер убрать не получилось"; why_first "$out" ssh; return 1; } ;;
-    *) run_on "$1" "$(selfsteal_rm_script)" >/dev/null 2>&1 </dev/null
+    *) if [[ "$1" == local ]] && ss_panel_on; then info "Сайт-заглушку уже отдаёт веб-сервер панели — оставляю"; return 0; fi
+       run_on "$1" "$(selfsteal_rm_script)" >/dev/null 2>&1 </dev/null
        NODE_WEB="$2" node_web_up "$1" "$NODE_REWEB_DOM" ;;
   esac
 }
@@ -5247,6 +5268,50 @@ panel_selfsteal_rm() {
   fi
   rm -rf "$SS_DIR"
   green "✔ Сайт-заглушка ${dom:+$dom }убран из веб-сервера панели"
+}
+
+# ---------- кто занял порт 80 и как его освободить ----------
+port80_owner_script() { # → «RP:OWNER docker ИМЯ» | «RP:OWNER systemd ЮНИТ» | «RP:OWNER proc ИМЯ» | «RP:FREE»
+  cat <<'EOF'
+l=$(ss -ltnpH 'sport = :80' 2>/dev/null | head -1)
+[ -n "$l" ] || { echo RP:FREE; exit 0; }
+pid=$(echo "$l" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+name=$(echo "$l" | grep -o '"[^"]*"' | head -1 | tr -d '"')
+if command -v docker >/dev/null 2>&1; then
+  c=$(docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -E '(0\.0\.0\.0|\[::\]|:::):80->' | head -1 | cut -d' ' -f1)
+  if [ -z "$c" ] && [ -n "$pid" ]; then
+    id=$(grep -oE '[0-9a-f]{64}' /proc/$pid/cgroup 2>/dev/null | head -1)
+    [ -n "$id" ] && c=$(docker ps --no-trunc --format '{{.ID}} {{.Names}}' | awk -v i="$id" '$1==i{print $2}')
+  fi
+  [ -n "$c" ] && { echo "RP:OWNER docker $c"; exit 0; }
+fi
+if [ -n "$pid" ]; then
+  u=$(grep -oE '[A-Za-z0-9@._-]+\.service' /proc/$pid/cgroup 2>/dev/null | head -1)
+  [ -n "$u" ] && { echo "RP:OWNER systemd $u"; exit 0; }
+fi
+echo "RP:OWNER proc ${name:-неизвестно}"
+EOF
+}
+
+port80_free() { # цель, кем занят (вывод port80_owner_script) → 0, если освободили
+  local t="$1" o="$2" kind nm a out
+  read -r _ kind nm <<< "$(grep -m1 '^RP:OWNER' <<< "$o")"
+  [[ -n "$kind" ]] || return 1
+  case "$kind" in
+    docker)  echo "  Порт 80 занимает docker-контейнер «$nm»." ;;
+    systemd) echo "  Порт 80 занимает служба «$nm»." ;;
+    *)       echo "  Порт 80 занимает процесс «$nm» — остановить его сам RemnaPilot не может."; return 1 ;;
+  esac
+  if [[ "$kind" == docker && "$nm" =~ ^(remnawave|caddy$|remnawave-nginx|remnanode) ]]; then
+    echo "  Это веб-сервер или контейнер Remnawave — его не трогаю."; return 1
+  fi
+  ask "Остановить «$nm» и продолжить? Он не будет запускаться сам [y/N]"; read -r a
+  [[ "$a" =~ ^[YyДд]$ ]] || return 1
+  if [[ "$kind" == docker ]]; then out=$(run_on "$t" "docker update --restart=no '$nm' >/dev/null 2>&1; docker stop '$nm' >/dev/null && echo RP:STOPPED" 2>&1 </dev/null)
+  else out=$(run_on "$t" "systemctl disable --now '$nm' >/dev/null 2>&1 && echo RP:STOPPED" 2>&1 </dev/null); fi
+  [[ "$out" == *RP:STOPPED* ]] || { yel "⚠ Не получилось остановить «$nm»"; return 1; }
+  local back="systemctl enable --now $nm"; [[ "$kind" == docker ]] && back="docker update --restart=unless-stopped $nm && docker start $nm"
+  green "✔ «$nm» остановлен"; echo "  Вернуть: $back"
 }
 # ---------- Hysteria2 на ноде: сертификат, NET_ADMIN, /dev/shm, 443/udp ----------
 # Как в ручной инструкции: сертификат Let's Encrypt (certbot) монтируется в контейнер ноды,
@@ -6738,6 +6803,9 @@ theme_swatch() { # цветные блоки темы
 
 # ---------- версия ----------
 RP_CHANGELOG=(
+  "2.16|new|Порт 80 занят — показываю, кем, и предлагаю остановить его (docker-контейнер или службу) прямо из установки"
+  "2.16|fix|Установка ноды на сервере с панелью: сайт-заглушку отдаёт веб-сервер панели на 127.0.0.1:8443, а не отдельный Caddy или Nginx на порту 80"
+  "2.16|fix|Проверка домена ноды при установке показывалась дважды"
   "2.15|new|Панель + нода на одном сервере: сайт-заглушка на домене ноды через веб-сервер панели (Nginx или Caddy) на 127.0.0.1:8443, случайный, Reality смотрит на него"
   "2.15|new|Установка ноды: WARP одним вопросом (да/нет) — ChatGPT, Gemini, Netflix через Cloudflare"
   "2.15|new|Переустановка ноды: веб-сервер — оставить, сменить на Nginx или Caddy со случайным сайтом-заглушкой или убрать"
@@ -10493,4 +10561,24 @@ WARP на ноде — ChatGPT, Gemini, Netflix через Cloudflare? [y/N]	WAR
 сайт-заглушка слушает 127.0.0.1:	the placeholder site listens on 127.0.0.1:
 освободи порт и запусти ещё раз	free the port and run again
 (снаружи не виден)	(not visible from outside)
+нужен он, чтобы получить сертификат	needs it to get a certificate
+освободи порт 80 на ноде и запусти ещё раз: Ноды → Selfsteal для Reality → Установить	free port 80 on the node and run again: Nodes → Selfsteal for Reality → Install
+панель на этом же сервере — сайт может отдавать её веб-сервер: Установка → Панель + нода на одном сервере	the panel is on this server — its web server can serve the site: Install → Panel + node on one server
+Домен ноды для сайта-заглушки (Enter — без сайта)	Node domain for the placeholder site (Enter — no site)
+Панель на этом же сервере — сайт-заглушку отдаст её веб-сервер на 127.0.0.1:	The panel is on this server — its web server will serve the placeholder site on 127.0.0.1:
+Порт 80 занимает docker-контейнер «	Port 80 is used by docker container «
+Порт 80 занимает служба «	Port 80 is used by service «
+Порт 80 занимает процесс «	Port 80 is used by process «
+» — остановить его сам RemnaPilot не может.	» — RemnaPilot cannot stop it by itself.
+Это веб-сервер или контейнер Remnawave — его не трогаю.	This is a Remnawave web server or container — leaving it alone.
+Остановить «	Stop «
+» и продолжить? Он не будет запускаться сам [y/N]	» and continue? It will not start on its own [y/N]
+⚠ Не получилось остановить «	⚠ Could not stop «
+» остановлен	» stopped
+Вернуть:	Restore:
+Порт 80 занят — показываю, кем, и предлагаю остановить его (docker-контейнер или службу) прямо из установки	Port 80 busy — shows what holds it and offers to stop it (docker container or service) right from the install
+Установка ноды на сервере с панелью: сайт-заглушку отдаёт веб-сервер панели на 127.0.0.1:8443, а не отдельный Caddy или Nginx на порту 80	Node install on the panel server: the placeholder site is served by the panel web server on 127.0.0.1:8443, not a separate Caddy or Nginx on port 80
+Проверка домена ноды при установке показывалась дважды	The node domain check was shown twice during install
+Сайт-заглушку уже отдаёт веб-сервер панели — оставляю	The panel web server already serves the placeholder site — keeping it
+веб-сервер панели	panel web server
 __RP_EN_END__
