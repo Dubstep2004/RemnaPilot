@@ -2418,3 +2418,31 @@ IP или домен панели (порт ноды откроется толь
 : образ не скачался — нода не тронута	: the image didn't download — the node is untouched
 : нода не запустилась после переустановки	: the node didn't start after the reinstall
 логи: docker logs --tail 30 remnanode	logs: docker logs --tail 30 remnanode
+Оставить	Keep
+как сейчас	as it is now
+Поставить	Install
+Веб-сервер [1]	Web server [1]
+Веб-сервер панели установлен не по схеме RemnaPilot — оставляю его как есть.	The panel's web server wasn't set up the RemnaPilot way — leaving it as is.
+Меняю веб-сервер:	Changing the web server:
+Старый	Old
+сохранён:	saved:
+вернуть прежний: перенеси	to go back: move
+обратно в	back to
+и запусти docker compose up -d	and run docker compose up -d
+✔ Страница подписки подключена к	✔ Subscription page connected to
+✔ Закрытый вход в панель перенесён в	✔ Closed panel login moved to
+✔ Защита от перебора пароля перенесена в	✔ Password brute-force protection moved to
+⚠ Защиту от перебора включи заново: Защита → Защита от перебора пароля	⚠ Turn brute-force protection on again: Protection → Password brute-force protection
+сертификат через certbot, продление само	certificate via certbot, renews itself
+Нужен домен ноды с A-записью на её IP и свободный порт 80 (	You need a node domain with an A record pointing to its IP and free port 80 (
+получает по нему сертификат).	gets the certificate through it).
+Ставлю	Installing
+с сайтом на	with a site on
+нужен порт 80, чтобы получить сертификат	needs port 80 to get a certificate
+Открыл 80/tcp в ufw — нужен	Opened 80/tcp in ufw — needed by
+для продления сертификата	to renew the certificate
+Сертификат домена уже был (Hysteria2) — продление переключил на nginx (webroot), порт 80 больше не нужен свободным	The domain already had a certificate (Hysteria2) — switched its renewal to nginx (webroot), port 80 no longer needs to be free
+сайт пока с временным сертификатом; когда A-запись заработает — запусти установку selfsteal ещё раз	the site has a temporary certificate for now; once the A record works, run the selfsteal install again
+Переустановить панель: можно сменить веб-сервер — оставить текущий или поставить другой (Nginx ↔ Caddy). Домены, подписка, страница подписки, закрытый вход и защита от перебора переносятся; старый веб-сервер сохраняется в копии	Reinstall panel: the web server can be changed — keep the current one or install the other (Nginx ↔ Caddy). Domains, subscription, the subscription page, closed login and brute-force protection carry over; the old web server is kept in a copy
+Selfsteal на Nginx или Caddy на выбор. Nginx: сертификат через certbot, продление и перезагрузка сами, сайт только на 127.0.0.1	Selfsteal on Nginx or Caddy, your choice. Nginx: a certificate via certbot, renewal and reload on their own, the site only on 127.0.0.1
+Selfsteal: после установки сайта-заглушки проверка сертификата всегда показывала «не выпущен»	Selfsteal: after installing a placeholder site the certificate check always said "not issued"

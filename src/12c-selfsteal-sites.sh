@@ -86,7 +86,7 @@ selfsteal_site_change() {
   kn=$(ss_label)
   for t in "${TARGETS[@]}"; do
     tn=$(target_name "$t")
-    dom=$(run_on "$t" "grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'" 2>/dev/null </dev/null)
+    dom=$(run_on "$t" "cat $SS_DIR/domain 2>/dev/null || grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'" 2>/dev/null </dev/null)
     [[ -n "$dom" ]] || { yel "⚠ $tn: selfsteal не установлен"; continue; }
     out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
     [[ "$out" == *RP:SITE_OK* ]] && green "✔ $tn: https://$dom — $kn" || { yel "⚠ $tn: не получилось"; why_first "$out" ssh; }

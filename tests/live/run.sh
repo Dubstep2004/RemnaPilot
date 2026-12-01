@@ -271,7 +271,7 @@ check "nginx снова отдаёт подписку из панели" 'grep -
 
 sec "v2.8: переустановка панели с сохранением данных"
 nodes_before=$(psql_q "SELECT count(*) FROM nodes")
-out=$(printf 'y\n' | fn 'apply_ui; panel_reinstall; echo "rc=$?"'); noerr "переустановка" "$out"
+out=$(printf '\ny\n' | fn 'apply_ui; panel_reinstall; echo "rc=$?"'); noerr "переустановка" "$out"
 printf '%s\n' "$out" | grep -E '/5|✔|✖|⚠|rc=' | sed 's/^/      │ /'
 has "переустановлена" "Панель переустановлена" "$out"
 check "панель работает" panel_up
@@ -280,8 +280,24 @@ check "ноды на месте ($nodes_before)" '[[ "$(psql_q "SELECT count(*) 
 out=$(fn 'api GET /api/keygen && echo "OK $API_CODE"'); has "API-токен работает после переустановки" "OK 200" "$out"
 check "nginx работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnawave-nginx 2>/dev/null)" == running ]]'
 
+sec "v2.14: переустановка панели со сменой веб-сервера nginx → Caddy → nginx"
+out=$(printf '2\ny\n' | fn 'apply_ui; panel_reinstall; echo "rc=$?"'); noerr "смена на Caddy" "$out"
+printf '%s\n' "$out" | grep -E '/6|✔|✖|⚠|rc=' | sed 's/^/      │ /'
+has "переустановлена" "Панель переустановлена" "$out"
+check "Caddy запущен, nginx панели удалён" '[[ "$(docker inspect -f "{{.State.Status}}" caddy 2>/dev/null)" == running ]] && ! docker ps -a --format "{{.Names}}" | grep -qx remnawave-nginx'
+check "Caddyfile с доменами панели и подписки" 'grep -q "panel.rp-live.test" "$RW/caddy/Caddyfile" && grep -q "sub.rp-live.test" "$RW/caddy/Caddyfile"'
+check "Caddy принял конфиг" 'docker exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1'
+check "старый nginx сохранён в копии" 'ls -d "$RW"/backups/reinstall-*/nginx >/dev/null 2>&1'
+check "данные на месте" 'psql_q "SELECT v FROM rp_live_marker" | grep -q "до бэкапа"'
+out=$(printf '2\ny\n' | fn 'apply_ui; panel_reinstall; echo "rc=$?"'); noerr "смена обратно на nginx" "$out"
+has "переустановлена снова" "Панель переустановлена" "$out"
+check "nginx снова работает, Caddy удалён" '[[ "$(docker inspect -f "{{.State.Status}}" remnawave-nginx 2>/dev/null)" == running ]] && ! docker ps -a --format "{{.Names}}" | grep -qx caddy'
+check "nginx принял конфиг" 'docker exec remnawave-nginx nginx -t >/dev/null 2>&1'
+code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve panel.rp-live.test:443:127.0.0.1 https://panel.rp-live.test/); check "панель открывается через nginx (HTTP $code)" '[[ "$code" =~ ^[23] ]]'
+check "панель работает" panel_up
+
 sec "v2.8: selfsteal на этом сервере"
-out=$(printf '1\nss.rp-live.test\n\n5\n2\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal" "$out"
+out=$(printf '1\n1\nss.rp-live.test\n\n5\n2\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal" "$out"
 printf '%s\n' "$out" | grep -E '/3|✔|✖|⚠|rc=' | sed 's/^/      │ /'
 has "Caddy работает" "Caddy работает" "$out"
 check "контейнер selfsteal запущен" '[[ "$(docker inspect -f "{{.State.Status}}" selfsteal 2>/dev/null)" == running ]]'
@@ -292,6 +308,23 @@ out=$(printf '1\n12\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт с
 check "selfsteal отдаёт новый сайт сразу, без перезапуска" 'docker exec selfsteal cat /srv/index.html | grep -q "Welcome to nginx"'
 out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "selfsteal удалён" "selfsteal удалён" "$out"
 check "контейнер selfsteal удалён" '! docker ps -a --format "{{.Names}}" | grep -qx selfsteal'
+
+sec "v2.14: selfsteal на nginx"
+out=$(printf '1\n2\nss2.rp-live.test\n\n5\n1\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal nginx" "$out"
+printf '%s\n' "$out" | grep -E '/3|✔|✖|⚠|rc=' | sed 's/^/      │ /'
+has "Nginx работает" "Nginx работает" "$out"
+check "контейнер selfsteal на nginx" '[[ "$(docker inspect -f "{{.Config.Image}}" selfsteal 2>/dev/null)" == nginx:* ]]'
+check "nginx принял конфиг" 'docker exec selfsteal nginx -t >/dev/null 2>&1'
+check "сайт слушает только 127.0.0.1:9443" 'ss -ltnH "sport = :9443" | grep -q "127.0.0.1:9443" && ! ss -ltnH "sport = :9443" | grep -q "0.0.0.0:9443"'
+page=$(curl -sk --max-time 5 --resolve ss2.rp-live.test:9443:127.0.0.1 https://ss2.rp-live.test:9443/)
+check "сайт отдаётся по TLS (кофейня на английском)" 'grep -qi "coffee" <<< "$page"'
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1/ -H 'Host: ss2.rp-live.test'); check "порт 80 перекидывает на https (HTTP $code)" '[[ "$code" == 301 ]]'
+check "ACME-проверка доступна на 80" 'mkdir -p /opt/selfsteal/acme/.well-known/acme-challenge && echo tok > /opt/selfsteal/acme/.well-known/acme-challenge/t && [[ "$(curl -s --max-time 5 http://127.0.0.1/.well-known/acme-challenge/t -H "Host: ss2.rp-live.test")" == tok ]]'
+check "хук продления для nginx" '[[ -x /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh ]]'
+out=$(printf '1\n7\n2\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "IT-студия" "$out"
+check "nginx отдаёт новый сайт сразу" 'curl -sk --max-time 5 --resolve ss2.rp-live.test:9443:127.0.0.1 https://ss2.rp-live.test:9443/ | grep -q "веб- и мобильные"'
+out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "selfsteal nginx удалён" "selfsteal удалён" "$out"
+check "хук продления удалён" '[[ ! -e /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh ]]'
 
 sec "v2.9: Hysteria2 на ноде (сертификат, NET_ADMIN, /dev/shm)"
 HD=hy.rp-live.test; mkdir -p /etc/letsencrypt/live/$HD

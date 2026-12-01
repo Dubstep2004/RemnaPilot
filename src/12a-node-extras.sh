@@ -260,9 +260,10 @@ SS_DIR="/opt/selfsteal"
 selfsteal_script() { # домен, порт
   cat <<EOF
 command -v docker >/dev/null 2>&1 || { echo "RP:NODOCKER"; exit 3; }
-if [ ! -f $SS_DIR/Caddyfile ] && ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
-if [ ! -f $SS_DIR/Caddyfile ] && ss -ltnH 'sport = :$2' | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
-mkdir -p $SS_DIR/html && cd $SS_DIR
+[ -f $SS_DIR/docker-compose.yml ] && (cd $SS_DIR && docker compose down >/dev/null 2>&1); rm -f $SS_DIR/nginx.conf
+if ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
+if ss -ltnH 'sport = :$2' | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
+mkdir -p $SS_DIR/html && cd $SS_DIR && echo "$1" > domain && echo caddy > web
 cat > Caddyfile <<'CF'
 # Создано RemnaPilot: сайт для маскировки Reality (selfsteal). Слушает только 127.0.0.1:$2.
 {
@@ -319,7 +320,89 @@ docker ps --filter name=^selfsteal\$ --format 'RP:STATUS {{.Status}}'
 EOF
 }
 
-selfsteal_rm_script() { echo "cd $SS_DIR 2>/dev/null && docker compose down -v --rmi all >/dev/null 2>&1; rm -rf $SS_DIR; echo RP:REMOVED"; }
+selfsteal_rm_script() { echo "cd $SS_DIR 2>/dev/null && docker compose down -v --rmi all >/dev/null 2>&1; rm -rf $SS_DIR /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh; echo RP:REMOVED"; }
+
+selfsteal_nginx_script() { # домен, порт — selfsteal на nginx: сертификат certbot (webroot), сайт только на 127.0.0.1:порт
+  cat <<EOF
+D="$1"; P="$2"; S=$SS_DIR; L="/etc/letsencrypt/live/\$D"
+command -v docker >/dev/null 2>&1 || { echo "RP:NODOCKER"; exit 3; }
+[ -f \$S/docker-compose.yml ] && (cd \$S && docker compose down >/dev/null 2>&1); rm -f \$S/Caddyfile
+if ss -ltnH 'sport = :80' | grep -q .; then echo "RP:BUSY80 \$(ss -ltnpH 'sport = :80' | grep -o '"[^"]*"' | head -1)"; exit 4; fi
+if ss -ltnH "sport = :\$P" | grep -q .; then echo "RP:BUSYPORT"; exit 4; fi
+mkdir -p \$S/html \$S/acme \$S/ssl && cd \$S && echo "\$D" > domain && echo nginx > web
+cat > nginx.conf <<NG
+# Создано RemnaPilot: сайт для маскировки Reality (selfsteal) на nginx. Сайт слушает только 127.0.0.1:\$P.
+user nginx;
+worker_processes auto;
+events { worker_connections 1024; }
+http {
+    include /etc/nginx/mime.types;
+    sendfile on;
+    server_tokens off;
+    server {
+        listen 80;
+        server_name \$D;
+        location /.well-known/acme-challenge/ { root /var/www/acme; }
+        location / { return 301 https://\\\$host\\\$request_uri; }
+    }
+    server {
+        listen 127.0.0.1:\$P ssl;
+        http2 on;
+        server_name \$D;
+        ssl_certificate /etc/rp-ssl/fullchain.pem;
+        ssl_certificate_key /etc/rp-ssl/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        root /usr/share/nginx/html;
+        index index.html;
+    }
+}
+NG
+cat > docker-compose.yml <<'YML'
+services:
+  selfsteal:
+    image: nginx:1.30
+    container_name: selfsteal
+    hostname: selfsteal
+    restart: always
+    network_mode: host
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./html:/usr/share/nginx/html:ro
+      - ./acme:/var/www/acme:ro
+      - ./ssl:/etc/rp-ssl:ro
+YML
+[ -f html/index.html ] || echo "<!doctype html><title>\$D</title><h1>\$D</h1>" > html/index.html
+# сертификат: уже есть — берём его, нет — временный самоподписанный, пока certbot не выпустит настоящий
+if [ -s "\$L/fullchain.pem" ]; then cp -L "\$L/fullchain.pem" "\$L/privkey.pem" ssl/
+else openssl req -x509 -nodes -newkey rsa:2048 -days 3 -subj "/CN=\$D" -keyout ssl/privkey.pem -out ssl/fullchain.pem >/dev/null 2>&1; fi
+chmod 644 ssl/fullchain.pem; chmod 640 ssl/privkey.pem; chgrp 101 ssl/privkey.pem 2>/dev/null || chmod 644 ssl/privkey.pem
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then ufw allow 80/tcp >/dev/null && echo "RP:UFW80"; fi
+docker compose up -d >/tmp/rp-ss.log 2>&1 || { echo "RP:UPFAIL"; tail -5 /tmp/rp-ss.log; exit 5; }
+sleep 2
+docker exec selfsteal nginx -t >/dev/null 2>&1 && echo "RP:VALID" || { echo "RP:INVALID"; docker exec selfsteal nginx -t 2>&1 | tail -3; exit 6; }
+# продление: certbot кладёт новый сертификат, хук копирует его и перезагружает nginx
+mkdir -p /etc/letsencrypt/renewal-hooks/deploy
+printf '#!/bin/sh\n# RemnaPilot: новый сертификат selfsteal (nginx)\n[ "\$RENEWED_LINEAGE" = "%s" ] || exit 0\ncp -L "%s/fullchain.pem" "%s/privkey.pem" %s/ssl/ && chmod 644 %s/ssl/fullchain.pem && chgrp 101 %s/ssl/privkey.pem 2>/dev/null; chmod 640 %s/ssl/privkey.pem; docker exec selfsteal nginx -s reload\n' "\$L" "\$L" "\$L" "\$S" "\$S" "\$S" "\$S" > /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh
+chmod +x /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh
+if ! command -v certbot >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot >/tmp/rp-certbot.log 2>&1
+  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q certbot >/tmp/rp-certbot.log 2>&1; else yum install -y -q certbot >/tmp/rp-certbot.log 2>&1; fi
+fi
+command -v certbot >/dev/null 2>&1 || { echo "RP:NOCERTBOT"; exit 0; }
+R=/etc/letsencrypt/renewal/\$D.conf
+if [ -f "\$R" ] && grep -q 'authenticator = standalone' "\$R"; then
+  # сертификат выпускали с портом 80 (Hysteria2) — теперь 80 занят nginx, продлеваем через webroot
+  sed -i "s|^authenticator = standalone|authenticator = webroot\nwebroot_path = \$S/acme,|" "\$R"
+  grep -q '^\[\[webroot_map\]\]' "\$R" || printf '[[webroot_map]]\n%s = %s/acme\n' "\$D" "\$S" >> "\$R"
+  echo "RP:RENEW_WEBROOT"
+fi
+if [ -s "\$L/fullchain.pem" ] && openssl x509 -checkend 86400 -noout -in "\$L/fullchain.pem" >/dev/null 2>&1; then echo "RP:CERT"; exit 0; fi
+if certbot certonly --webroot -w \$S/acme -d "\$D" --non-interactive --agree-tos --register-unsafely-without-email >/tmp/rp-certbot.log 2>&1; then
+  cp -L "\$L/fullchain.pem" "\$L/privkey.pem" ssl/ && chgrp 101 ssl/privkey.pem 2>/dev/null; chmod 640 ssl/privkey.pem
+  docker exec selfsteal nginx -s reload >/dev/null 2>&1 && echo "RP:CERT"
+else echo "RP:CERT_FAIL"; tail -5 /tmp/rp-certbot.log; fi
+EOF
+}
 
 reality_snippet() { # домен, порт
   cat <<EOF
@@ -376,11 +459,16 @@ reality_apply() { # SNI, target (127.0.0.1:порт для selfsteal или до
 }
 
 selfsteal_install() {
-  local dom port out t
+  local dom port out inst t web W
   PT_LOCAL=1 pick_targets "КУДА СТАВИТЬ SELFSTEAL (на сервер с нодой)" || { echo "  Отменено."; return $RP_CANCEL; }
   (( ${#TARGETS[@]} == 1 )) || { fail "Selfsteal ставится на одну ноду за раз"; return 1; }
   t="${TARGETS[0]}"
-  echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 (Caddy получает по нему сертификат)."
+  section "ВЕБ-СЕРВЕР"
+  item 1 "Caddy" "сам выпускает и продлевает сертификат"
+  item 2 "Nginx" "сертификат через certbot, продление само"
+  ask "Веб-сервер [1]"; read -r web
+  case "${web:-1}" in 1) web=caddy; W=Caddy ;; 2) web=nginx; W=Nginx ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+  echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 ($W получает по нему сертификат)."
   pi_ask_domain "Домен ноды (например de.example.com)" dom || { echo "  Отменено."; return $RP_CANCEL; }
   ask "Внутренний порт сайта [9443]"; read -r port; port="${port:-9443}"
   [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
@@ -389,24 +477,29 @@ selfsteal_install() {
 
   steps 3
   local tn; tn=$(target_name "$t")
-  step "Ставлю Caddy с сайтом на $tn"
-  out=$(run_on "$t" "$(selfsteal_script "$dom" "$port")" 2>&1)
+  step "Ставлю $W с сайтом на $tn"
+  if [[ "$web" == nginx ]]; then out=$(run_on "$t" "$(selfsteal_nginx_script "$dom" "$port")" 2>&1 </dev/null)
+  else out=$(run_on "$t" "$(selfsteal_script "$dom" "$port")" 2>&1 </dev/null); fi
+  inst="$out"
   case "$out" in
     *RP:NODOCKER*) fail "На сервере нет Docker"; todo "сначала поставь ноду: Установка → Установка и обновление нод"; steps_done; return 1 ;;
-    *RP:BUSY80*)   fail "Порт 80 занят: ${out##*RP:BUSY80 }"; cause "Caddy нужен порт 80, чтобы получить сертификат"; todo "освободи порт 80 на ноде"; steps_done; return 1 ;;
+    *RP:BUSY80*)   fail "Порт 80 занят: ${out##*RP:BUSY80 }"; cause "$W нужен порт 80, чтобы получить сертификат"; todo "освободи порт 80 на ноде"; steps_done; return 1 ;;
     *RP:BUSYPORT*) fail "Порт $port занят"; todo "выбери другой внутренний порт"; steps_done; return 1 ;;
   esac
-  [[ "$out" == *RP:VALID* ]] || { fail "Caddy не запустился" docker "$out"; steps_done; return 1; }
-  [[ "$out" == *RP:UFW80* ]] && info "Открыл 80/tcp в ufw — нужен Caddy для продления сертификата"
-  green "✔ Caddy работает: https://$dom → 127.0.0.1:$port"
+  [[ "$out" == *RP:VALID* ]] || { fail "$W не запустился" docker "$out"; steps_done; return 1; }
+  [[ "$out" == *RP:UFW80* ]] && info "Открыл 80/tcp в ufw — нужен $W для продления сертификата"
+  [[ "$out" == *RP:RENEW_WEBROOT* ]] && info "Сертификат домена уже был (Hysteria2) — продление переключил на nginx (webroot), порт 80 больше не нужен свободным"
+  green "✔ $W работает: https://$dom → 127.0.0.1:$port"
   out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
   local kn; kn=$(ss_label)
   [[ "$out" == *RP:SITE_OK* ]] && green "✔ Сайт-заглушка: $kn" || yel "⚠ Сайт-заглушка не записался — осталась простая страница"
 
   step "Проверяю сертификат"
-  if [[ "$out" == *RP:CERT* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
+  if [[ "$inst" == *RP:CERT* && "$inst" != *RP:CERT_FAIL* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
   else yel "⚠ Сертификат пока не выпущен — обычно A-запись не указывает на ноду или порт 80 закрыт у хостера."
-       todo "Caddy будет пробовать сам; логи: docker logs --tail 30 selfsteal"; fi
+       if [[ "$web" == caddy ]]; then todo "Caddy будет пробовать сам; логи: docker logs --tail 30 selfsteal"
+       else todo "сайт пока с временным сертификатом; когда A-запись заработает — запусти установку selfsteal ещё раз"; fi
+  fi
 
   step "Настройки Reality"
   if [[ -f "$RW_DIR/.env" ]] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
@@ -433,7 +526,10 @@ selfsteal_menu() {
     screen "Selfsteal для Reality"; echo
     st=$(docker ps -a --filter name=^selfsteal$ --format '{{.Status}}' 2>/dev/null)
     box_top
-    if [[ -n "$st" ]]; then box_line "$(dot ok) $(padr "Этот сервер" 12)$(grep -m1 -oE '^https://[^ ]+' "$SS_DIR/Caddyfile" 2>/dev/null | sed 's|https://||') · $st"
+    if [[ -n "$st" ]]; then
+      local sd sw; sd=$(cat "$SS_DIR/domain" 2>/dev/null || grep -m1 -oE '^https://[^ ]+' "$SS_DIR/Caddyfile" 2>/dev/null | sed 's|https://||')
+      sw=$(cat "$SS_DIR/web" 2>/dev/null || echo caddy)
+      box_line "$(dot ok) $(padr "Этот сервер" 12)$sd · $sw · $st"
     else box_line "$(dot warn) $(padr "Этот сервер" 12)${C0}не установлен"; fi
     box_bottom
     echo "  Reality маскируется под твой собственный сайт на домене ноды, а не под чужой."
