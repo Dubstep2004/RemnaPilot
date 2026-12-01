@@ -46,7 +46,7 @@ rw
 
 #### ✨ New
 
-- Placeholder sites for selfsteal: blog, portfolio, photographer, café, IT studio, app landing, documentation, "coming soon", nginx page — a list grouped by type; random name and texts so sites on different nodes don't match. Change it in Nodes → Selfsteal → Change placeholder site, no restart
+- Placeholder sites for selfsteal: 12 ready ones (blog, portfolio, photographer, podcast, café, flower studio, IT studio, online school, app landing, documentation, "coming soon", nginx page) in Russian or English, a list grouped by type, or your own site (.html, folder, .zip / .tar.gz). Random name and texts — sites on different nodes don't match. Change it in Nodes → Selfsteal → Change placeholder site, no restart
 
 #### 🚀 Improved
 
@@ -155,7 +155,7 @@ rw
 ### 🚫 Nodes: protocols, disguise and blocking
 - **Ready Xray profiles**: Reality, XHTTP, Trojan, Hysteria2 and "all in one"
 - **Hysteria2 on node**: certificate, NET_ADMIN, UDP port — one button
-- **Selfsteal for Reality** — your own site on the node domain, 9 ready placeholder sites to choose from
+- **Selfsteal for Reality** — your own site on the node domain, 12 placeholder sites in Russian or English, or your own site
 - **Torrent blocking** (Xray rule or Torrent Blocker)
 - **Ad and tracker blocking** for all clients
 - **Reality SNI picker** right on the node: junk filtering, best SNI and backups, set into the profile

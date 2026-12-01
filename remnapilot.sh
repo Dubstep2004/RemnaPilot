@@ -4613,7 +4613,7 @@ selfsteal_install() {
   [[ "$out" == *RP:UFW80* ]] && info "Открыл 80/tcp в ufw — нужен Caddy для продления сертификата"
   green "✔ Caddy работает: https://$dom → 127.0.0.1:$port"
   out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
-  local kn; kn=$(ss_kind_name "$SS_KIND")
+  local kn; kn=$(ss_label)
   [[ "$out" == *RP:SITE_OK* ]] && green "✔ Сайт-заглушка: $kn" || yel "⚠ Сайт-заглушка не записался — осталась простая страница"
 
   step "Проверяю сертификат"
@@ -5046,24 +5046,108 @@ xt_menu() {
   done
 }
 # ---------- сайты-заглушки для selfsteal ----------
-# Выдуманные сайты без форм входа и чужих брендов. Название и тексты выбираются случайно
-# из небольших наборов, чтобы у разных нод сайты не были одинаковыми.
-SS_KINDS="blog portfolio photo cafe studio app docs soon nginx"
+# Выдуманные сайты без форм входа и чужих брендов, на русском или английском.
+# Название и тексты выбираются случайно из небольших наборов, чтобы у разных нод сайты не совпадали.
+# Порядок в списке — по типу сайта (SS_GROUPS).
+SS_GROUPS=("ЛИЧНЫЕ САЙТЫ|blog portfolio photo podcast" "БИЗНЕС|cafe flowers studio school" "ПРОДУКТЫ|app docs" "ПРОСТЫЕ|soon nginx")
+SS_LANG="${SS_LANG:-en}"
 
 ss_kind_name() {
   case "$1" in
-    blog) echo "Блог о путешествиях";; portfolio) echo "Портфолио дизайнера";; photo) echo "Фотограф";;
-    cafe) echo "Кофейня";; studio) echo "IT-студия";; app) echo "Лендинг приложения";;
-    docs) echo "Документация проекта";; soon) echo "«Скоро открытие»";; nginx) echo "Стандартная страница nginx";;
+    blog) echo "Блог о путешествиях";; portfolio) echo "Портфолио дизайнера";; photo) echo "Фотограф";; podcast) echo "Подкаст";;
+    cafe) echo "Кофейня";; flowers) echo "Цветочная мастерская";; studio) echo "IT-студия";; school) echo "Онлайн-школа";;
+    app) echo "Лендинг приложения";; docs) echo "Документация проекта";; soon) echo "«Скоро открытие»";; nginx) echo "Стандартная страница nginx";;
+    custom) echo "Свой сайт";;
   esac
 }
 
+ss_pick_kind() { # → SS_KIND и SS_LANG; список отсортирован по типу сайта
+  local c i=0 g k ks=() real=()
+  section "САЙТ-ЗАГЛУШКА"
+  echo "  Посетители (и проверяющие) увидят этот сайт. Название и тексты выбираются случайно."
+  for g in "${SS_GROUPS[@]}"; do
+    section "${g%%|*}"
+    for k in ${g#*|}; do ks+=("$k"); i=$((i+1)); item "$i" "$(ss_kind_name "$k")"; [[ "$k" == soon || "$k" == nginx ]] || real+=("$k"); done
+  done
+  section "СВОЙ САЙТ"
+  i=$((i+1)); ks+=(custom); item "$i" "Свой сайт" "файл .html, папка или архив .zip / .tar.gz на этом сервере"
+  hr; item r "Случайный"; item 0 "Отмена"
+  ask "Сайт [r]"; read -r c; c="${c:-r}"
+  [[ "$c" == 0 ]] && return 1
+  if [[ "$c" == "$i" ]]; then SS_KIND=custom; ss_custom_ask; return; fi
+  if [[ "$c" == r || "$c" == к ]]; then SS_KIND="${real[RANDOM % ${#real[@]}]}"   # случайный — из «настоящих» сайтов
+  elif [[ "$c" =~ ^[0-9]+$ ]] && (( c >= 1 && c <= ${#ks[@]} )); then SS_KIND="${ks[$((c-1))]}"
+  else return 1; fi
+  [[ "$SS_KIND" == nginx ]] && { SS_LANG=en; return 0; }
+  section "ЯЗЫК САЙТА"
+  item 1 "Английский" "лучше для ноды за границей"; item 2 "Русский"
+  ask "Язык [1]"; read -r c
+  case "${c:-1}" in 1) SS_LANG=en ;; 2) SS_LANG=ru ;; *) return 1 ;; esac
+}
+
+ss_lang_name() { [[ "$SS_LANG" == ru ]] && echo "русский" || echo "английский"; }
+ss_label() { # «Кофейня, русский» или «Свой сайт»
+  case "$SS_KIND" in custom|nginx) ss_kind_name "$SS_KIND" ;; *) echo "$(ss_kind_name "$SS_KIND"), $(ss_lang_name)" ;; esac
+}
+
+ss_custom_ask() { # путь к своему сайту → SS_CUSTOM (каталог с index.html)
+  local p tmp top
+  echo "  Свой сайт: один файл .html, папка с index.html или архив .zip / .tar.gz с ним (до 20 МБ)."
+  echo "  Только статические файлы: HTML, CSS, JS, картинки — Caddy отдаёт их как есть."
+  ask "Путь на этом сервере"; read -r p; p="${p/#\~/$HOME}"
+  [[ -e "$p" ]] || { fail "Нет такого файла или папки: $p"; return 1; }
+  (( $(du -sk "$p" | cut -f1) <= 20480 )) || { fail "Сайт больше 20 МБ"; todo "убери из него лишнее (видео, исходники)"; return 1; }
+  tmp=$(mktemp -d)
+  case "$p" in
+    *.html|*.htm) cp "$p" "$tmp/index.html" ;;
+    *.zip)        python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$p" "$tmp" 2>/dev/null \
+                    || { fail "Архив .zip не распаковался"; rm -rf "$tmp"; return 1; } ;;
+    *.tar.gz|*.tgz) tar -xzf "$p" -C "$tmp" 2>/dev/null || { fail "Архив .tar.gz не распаковался"; rm -rf "$tmp"; return 1; } ;;
+    *) if [[ -d "$p" ]]; then cp -a "$p/." "$tmp/"; else fail "Нужен .html, папка или архив .zip / .tar.gz"; rm -rf "$tmp"; return 1; fi ;;
+  esac
+  if [[ ! -f "$tmp/index.html" ]]; then   # архив с одной папкой внутри
+    top=$(find "$tmp" -mindepth 1 -maxdepth 1); [[ $(wc -l <<< "$top") == 1 && -f "$top/index.html" ]] && tmp="$top"
+  fi
+  [[ -f "$tmp/index.html" ]] || { fail "В сайте нет index.html"; todo "главная страница должна называться index.html"; return 1; }
+  SS_CUSTOM="$tmp"; green "✔ Свой сайт: $(find "$tmp" -type f | wc -l) файл(ов)"
+}
+
+ss_site_script() { # домен, вид → записать сайт selfsteal (Caddy отдаёт файлы сразу, без перезапуска)
+  local b t
+  if [[ "$2" == custom ]]; then
+    b=$(tar -czf - -C "$SS_CUSTOM" . | base64 -w0)
+    t="printf '%s' '$b' | base64 -d | tar -xzf - -C $SS_DIR/html --no-same-owner"
+  else
+    b=$(ss_html "$2" "$1" | base64 -w0)
+    t="printf '%s' '$b' | base64 -d > $SS_DIR/html/index.html"
+  fi
+  cat <<EOF
+mkdir -p $SS_DIR/html && find $SS_DIR/html -mindepth 1 -delete && $t && [ -f $SS_DIR/html/index.html ] && chmod -R a+rX $SS_DIR/html && echo "RP:SITE_OK"
+EOF
+}
+
+selfsteal_site_change() {
+  PT_LOCAL=1 pick_targets "ГДЕ СМЕНИТЬ САЙТ" || { echo "  Отменено."; return $RP_CANCEL; }
+  local t dom out tn kn ln
+  ss_pick_kind || { echo "  Отменено."; return $RP_CANCEL; }
+  kn=$(ss_label)
+  for t in "${TARGETS[@]}"; do
+    tn=$(target_name "$t")
+    dom=$(run_on "$t" "grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'" 2>/dev/null </dev/null)
+    [[ -n "$dom" ]] || { yel "⚠ $tn: selfsteal не установлен"; continue; }
+    out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
+    [[ "$out" == *RP:SITE_OK* ]] && green "✔ $tn: https://$dom — $kn" || { yel "⚠ $tn: не получилось"; why_first "$out" ssh; }
+  done
+}
+# ---------- содержимое сайтов-заглушек (то, что видят посетители сайта, а не интерфейс RemnaPilot) ----------
+# Не переводится словарём: русская версия сайта пишется в L "русский" "english".
 ss_pick() { local a=("$@"); echo "${a[RANDOM % ${#a[@]}]}"; }
+L() { [[ "$SS_LANG" == ru ]] && printf '%s' "$1" || printf '%s' "$2"; }   # текст сайта: русский | английский
 
 ss_page() { # заголовок, акцентный цвет, тело → HTML-страница
   cat <<EOF
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="$SS_LANG"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>$1</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:16px/1.65 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#24292f;background:#fbfaf8}
@@ -5082,82 +5166,113 @@ $3
 EOF
 }
 
-ss_html() { # вид, домен → index.html
-  local k="$1" d="$2" y n c t
-  y=$(date +%Y)
+ss_nav() { local o="<nav>" x; for x in "$@"; do o+="<a href=\"#\">$x</a>"; done; echo "$o</nav>"; }
+ss_card() { # заголовок, текст, [градиент], [подпись]
+  echo "<div class=\"card\">${3:+<div class=\"ph\" style=\"background:linear-gradient(135deg,$3)\"></div>}<h3>$1</h3><p>$2</p>${4:+<p class=\"muted\">$4</p>}</div>"
+}
+ss_body() { # название, навигация, заголовок, подзаголовок, карточки, подвал, [кнопка]
+  echo "<header><b>$1</b>$2</header>
+<main><section class=\"hero\"><h1>$3</h1><p>$4</p>${7:+<span class=\"btn\">$7</span>}</section>
+<section class=\"grid\">
+$5
+</section></main><footer>© $(date +%Y) $6</footer>"
+}
+
+ss_html() { # вид, домен → index.html (язык — SS_LANG: ru | en)
+  local k="$1" d="$2" n c
   case "$k" in
     blog)
-      n=$(ss_pick "Slow Miles" "Notes from the Road" "Far & Near" "Window Seat Diaries" "Backroads Journal")
+      n=$(L "$(ss_pick "Медленные километры" "Заметки с дороги" "Дальше и ближе" "У окна в поезде" "Просёлки")" "$(ss_pick "Slow Miles" "Notes from the Road" "Far & Near" "Window Seat Diaries" "Backroads Journal")")
       c=$(ss_pick "#b4562e" "#2f6f62" "#6d4c9f")
-      ss_page "$n" "$c" "<header><b>$n</b><nav><a href=\"#\">Stories</a><a href=\"#\">Maps</a><a href=\"#\">About</a></nav></header>
-<main><section class=\"hero\"><h1>Small towns, long trains and good coffee.</h1><p>A personal travel journal: honest notes, slow routes and the places that are worth a second visit.</p></section>
-<section class=\"grid\">
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(135deg,#f3d9b1,#c98b5a)\"></div><h3>Three days in the mountains</h3><p>What to pack, where to sleep and the trail we would walk again.</p><p class=\"muted\">8 min read</p></div>
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(135deg,#b9d8e8,#5f8fae)\"></div><h3>The night train, explained</h3><p>Booking, cabins and why it beats flying on short trips.</p><p class=\"muted\">6 min read</p></div>
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(135deg,#d9e6c3,#7f9d5a)\"></div><h3>A week by the sea in October</h3><p>Quiet beaches, closed cafés and the best sunsets of the year.</p><p class=\"muted\">5 min read</p></div>
-</section></main><footer>© $y $n</footer>" ;;
+      ss_page "$n" "$c" "$(ss_body "$n" "$(ss_nav "$(L Истории Stories)" "$(L Карты Maps)" "$(L "Об авторе" About)")" \
+        "$(L "Маленькие города, долгие поезда и хороший кофе." "Small towns, long trains and good coffee.")" \
+        "$(L "Личный дневник путешествий: честные заметки, неспешные маршруты и места, куда хочется вернуться." "A personal travel journal: honest notes, slow routes and the places that are worth a second visit.")" \
+        "$(ss_card "$(L "Три дня в горах" "Three days in the mountains")" "$(L "Что взять, где ночевать и какую тропу пройти ещё раз." "What to pack, where to sleep and the trail we would walk again.")" "#f3d9b1,#c98b5a" "$(L "8 минут" "8 min read")")
+$(ss_card "$(L "Ночной поезд: как это устроено" "The night train, explained")" "$(L "Билеты, купе и почему это лучше самолёта на коротких поездках." "Booking, cabins and why it beats flying on short trips.")" "#b9d8e8,#5f8fae" "$(L "6 минут" "6 min read")")
+$(ss_card "$(L "Неделя у моря в октябре" "A week by the sea in October")" "$(L "Тихие пляжи, закрытые кафе и лучшие закаты года." "Quiet beaches, closed cafés and the best sunsets of the year.")" "#d9e6c3,#7f9d5a" "$(L "5 минут" "5 min read")")" "$n")" ;;
     portfolio)
-      n=$(ss_pick "Atelier North" "Studio Fold" "Paper Lantern Design" "Kestrel Studio" "Linework")
+      n=$(ss_pick "Atelier North" "Studio Fold" "Paper Lantern" "Kestrel Studio" "Linework")
       c=$(ss_pick "#1f6feb" "#c2410c" "#0f766e")
-      ss_page "$n — design" "$c" "<header><b>$n</b><nav><a href=\"#\">Work</a><a href=\"#\">Process</a><a href=\"#\">Contact</a></nav></header>
-<main><section class=\"hero\"><h1>Product and brand design for small teams.</h1><p>Interfaces, identities and design systems — from the first sketch to the shipped product.</p></section>
-<section class=\"grid\">
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(135deg,#e0e7ff,#818cf8)\"></div><h3>Banking app redesign</h3><p>Fewer screens, clearer numbers, calmer colours.</p></div>
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(135deg,#fde68a,#f59e0b)\"></div><h3>Bakery identity</h3><p>Logo, packaging and a hand-drawn type set.</p></div>
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(135deg,#ccfbf1,#14b8a6)\"></div><h3>Design system</h3><p>Components and guidelines for a growing SaaS team.</p></div>
-</section></main><footer>© $y $n · Available for new projects</footer>" ;;
+      ss_page "$n — design" "$c" "$(ss_body "$n" "$(ss_nav "$(L Работы Work)" "$(L Процесс Process)" "$(L Контакты Contact)")" \
+        "$(L "Дизайн продуктов и брендов для небольших команд." "Product and brand design for small teams.")" \
+        "$(L "Интерфейсы, айдентика и дизайн-системы — от первого эскиза до готового продукта." "Interfaces, identities and design systems — from the first sketch to the shipped product.")" \
+        "$(ss_card "$(L "Редизайн банковского приложения" "Banking app redesign")" "$(L "Меньше экранов, понятнее цифры, спокойнее цвета." "Fewer screens, clearer numbers, calmer colours.")" "#e0e7ff,#818cf8")
+$(ss_card "$(L "Айдентика пекарни" "Bakery identity")" "$(L "Логотип, упаковка и рисованный шрифт." "Logo, packaging and a hand-drawn type set.")" "#fde68a,#f59e0b")
+$(ss_card "$(L "Дизайн-система" "Design system")" "$(L "Компоненты и правила для растущей команды." "Components and guidelines for a growing SaaS team.")" "#ccfbf1,#14b8a6")" "$n · $(L "Открыты для новых проектов" "Available for new projects")")" ;;
     photo)
-      n=$(ss_pick "Lumen Photography" "Silver Hour" "Frame & Field" "Northlight Photo" "Quiet Frames")
+      n=$(L "$(ss_pick "Мягкий свет" "Серебряный час" "Кадр и поле" "Северный свет" "Тихие кадры")" "$(ss_pick "Lumen Photography" "Silver Hour" "Frame & Field" "Northlight Photo" "Quiet Frames")")
       c=$(ss_pick "#111827" "#7c2d12" "#1e3a8a")
-      ss_page "$n" "$c" "<header><b>$n</b><nav><a href=\"#\">Portraits</a><a href=\"#\">Weddings</a><a href=\"#\">Landscapes</a></nav></header>
-<main><section class=\"hero\"><h1>Light, people and places.</h1><p>Portrait, wedding and landscape photography. Natural light, no heavy retouching.</p></section>
-<section class=\"grid\">
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(160deg,#fcd5ce,#9d6b53)\"></div><h3>Portraits</h3><p>Studio and outdoor sessions.</p></div>
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(160deg,#e5e5e5,#6b7280)\"></div><h3>Weddings</h3><p>The whole day, quietly documented.</p></div>
-<div class=\"card\"><div class=\"ph\" style=\"background:linear-gradient(160deg,#bfdbfe,#1e40af)\"></div><h3>Landscapes</h3><p>Prints and licensing.</p></div>
-</section></main><footer>© $y $n · All photos are protected by copyright</footer>" ;;
+      ss_page "$n" "$c" "$(ss_body "$n" "$(ss_nav "$(L Портреты Portraits)" "$(L Свадьбы Weddings)" "$(L Пейзажи Landscapes)")" \
+        "$(L "Свет, люди и места." "Light, people and places.")" \
+        "$(L "Портретная, свадебная и пейзажная съёмка. Естественный свет, без тяжёлой ретуши." "Portrait, wedding and landscape photography. Natural light, no heavy retouching.")" \
+        "$(ss_card "$(L Портреты Portraits)" "$(L "В студии и на улице." "Studio and outdoor sessions.")" "#fcd5ce,#9d6b53")
+$(ss_card "$(L Свадьбы Weddings)" "$(L "Весь день — спокойно и незаметно." "The whole day, quietly documented.")" "#e5e5e5,#6b7280")
+$(ss_card "$(L Пейзажи Landscapes)" "$(L "Печать и лицензии." "Prints and licensing.")" "#bfdbfe,#1e40af")" "$n")" ;;
+    podcast)
+      n=$(L "$(ss_pick "Разговоры на кухне" "Вечерний эфир" "Длинные мысли" "Два стула")" "$(ss_pick "Kitchen Talks" "Late Signal" "Long Thoughts" "Two Chairs")")
+      c=$(ss_pick "#be123c" "#7e22ce" "#0e7490")
+      ss_page "$n — podcast" "$c" "$(ss_body "🎙 $n" "$(ss_nav "$(L Выпуски Episodes)" "$(L Гости Guests)" "$(L "О подкасте" About)")" \
+        "$(L "Неспешные разговоры о работе, книгах и городах." "Slow conversations about work, books and cities.")" \
+        "$(L "Новый выпуск каждую неделю. Слушайте в любом подкаст-приложении." "A new episode every week. Listen in any podcast app.")" \
+        "$(ss_card "$(L "Выпуск 42. Как уйти в отпуск по-настоящему" "Episode 42. Taking a real holiday")" "$(L "О выгорании, планах и праве ничего не делать." "On burnout, plans and the right to do nothing.")" "" "$(L "58 минут" "58 min")")
+$(ss_card "$(L "Выпуск 41. Книги, которые мы перечитываем" "Episode 41. Books we reread")" "$(L "Пять книг и почему к ним возвращаешься." "Five books and why we keep coming back.")" "" "$(L "1 час 4 минуты" "1 h 4 min")")
+$(ss_card "$(L "Выпуск 40. Город без машины" "Episode 40. A city without a car")" "$(L "Велосипед, трамвай и пешком." "Bikes, trams and walking.")" "" "$(L "47 минут" "47 min")")" "$n")" ;;
     cafe)
-      n=$(ss_pick "Copper Kettle" "The Little Roastery" "Brew & Bloom" "Morning Grain" "Corner Cup")
+      n=$(L "$(ss_pick "Медный чайник" "Маленькая обжарка" "Утреннее зерно" "Кофе на углу" "Тёплый хлеб")" "$(ss_pick "Copper Kettle" "The Little Roastery" "Brew & Bloom" "Morning Grain" "Corner Cup")")
       c=$(ss_pick "#8b4513" "#9a3412" "#3f6212")
-      ss_page "$n — coffee & bakery" "$c" "<header><b>☕ $n</b><nav><a href=\"#\">Menu</a><a href=\"#\">Hours</a><a href=\"#\">Find us</a></nav></header>
-<main><section class=\"hero\"><h1>Freshly roasted coffee and bread baked every morning.</h1><p>A small neighbourhood café. Come for breakfast, stay for the second cup.</p></section>
-<section class=\"grid\">
-<div class=\"card\"><h3>Coffee</h3><p>Espresso · Flat white · Filter of the day · Cold brew</p></div>
-<div class=\"card\"><h3>Bakery</h3><p>Sourdough · Croissants · Cardamom buns · Seasonal tarts</p></div>
-<div class=\"card\"><h3>Hours</h3><p>Mon–Fri 7:30–19:00<br>Sat–Sun 9:00–18:00</p></div>
-</section></main><footer>© $y $n</footer>" ;;
+      ss_page "$n" "$c" "$(ss_body "☕ $n" "$(ss_nav "$(L Меню Menu)" "$(L "Часы работы" Hours)" "$(L "Как найти" "Find us")")" \
+        "$(L "Свежеобжаренный кофе и хлеб из печи каждое утро." "Freshly roasted coffee and bread baked every morning.")" \
+        "$(L "Небольшое кафе по соседству. Приходите на завтрак, оставайтесь на вторую чашку." "A small neighbourhood café. Come for breakfast, stay for the second cup.")" \
+        "$(ss_card "$(L Кофе Coffee)" "$(L "Эспрессо · Флэт уайт · Фильтр дня · Колд брю" "Espresso · Flat white · Filter of the day · Cold brew")")
+$(ss_card "$(L Выпечка Bakery)" "$(L "Хлеб на закваске · Круассаны · Булочки с кардамоном · Сезонные тарты" "Sourdough · Croissants · Cardamom buns · Seasonal tarts")")
+$(ss_card "$(L "Часы работы" Hours)" "$(L "Пн–Пт 7:30–19:00<br>Сб–Вс 9:00–18:00" "Mon–Fri 7:30–19:00<br>Sat–Sun 9:00–18:00")")" "$n")" ;;
+    flowers)
+      n=$(L "$(ss_pick "Полевые цветы" "Пион и мята" "Зелёная комната" "Букет недели")" "$(ss_pick "Wild Stems" "Peony & Mint" "The Green Room" "Bloom Weekly")")
+      c=$(ss_pick "#be185d" "#15803d" "#a16207")
+      ss_page "$n" "$c" "$(ss_body "🌿 $n" "$(ss_nav "$(L Букеты Bouquets)" "$(L Мероприятия Events)" "$(L Контакты Contact)")" \
+        "$(L "Сезонные букеты и живые растения." "Seasonal bouquets and living plants.")" \
+        "$(L "Небольшая цветочная мастерская: собираем букеты из того, что цветёт прямо сейчас." "A small flower studio: we arrange bouquets from whatever is in bloom right now.")" \
+        "$(ss_card "$(L "Букет недели" "Bouquet of the week")" "$(L "Каждую пятницу — новый состав." "A new mix every Friday.")" "#fbcfe8,#db2777")
+$(ss_card "$(L "Свадьбы и праздники" "Weddings and events")" "$(L "Оформление залов и столов." "Venue and table decoration.")" "#dcfce7,#16a34a")
+$(ss_card "$(L "Растения в горшках" "Potted plants")" "$(L "Для дома и офиса, с советами по уходу." "For home and office, with care tips.")" "#fef3c7,#ca8a04")" "$n")" ;;
     studio)
       n=$(ss_pick "Brightline Labs" "Northwind Dev" "Pixel Harbor" "Cobalt Works" "Softgrain")
       c=$(ss_pick "#6d28d9" "#0369a1" "#047857")
-      ss_page "$n — software development" "$c" "<header><b>$n</b><nav><a href=\"#\">Services</a><a href=\"#\">Cases</a><a href=\"#\">Team</a></nav></header>
-<main><section class=\"hero\"><h1>We build web and mobile products.</h1><p>A small engineering team: discovery, design, development and support. Reliable releases, no surprises.</p></section>
-<section class=\"grid\">
-<div class=\"card\"><h3>Web applications</h3><p>Dashboards, portals and internal tools.</p></div>
-<div class=\"card\"><h3>Mobile apps</h3><p>iOS and Android, one codebase.</p></div>
-<div class=\"card\"><h3>Support</h3><p>Monitoring, updates and improvements after launch.</p></div>
-</section></main><footer>© $y $n</footer>" ;;
+      ss_page "$n — $(L "разработка" "software development")" "$c" "$(ss_body "$n" "$(ss_nav "$(L Услуги Services)" "$(L Проекты Cases)" "$(L Команда Team)")" \
+        "$(L "Делаем веб- и мобильные продукты." "We build web and mobile products.")" \
+        "$(L "Небольшая команда инженеров: исследование, дизайн, разработка и поддержка. Надёжные релизы без сюрпризов." "A small engineering team: discovery, design, development and support. Reliable releases, no surprises.")" \
+        "$(ss_card "$(L "Веб-приложения" "Web applications")" "$(L "Личные кабинеты, панели и внутренние сервисы." "Dashboards, portals and internal tools.")")
+$(ss_card "$(L "Мобильные приложения" "Mobile apps")" "$(L "iOS и Android из одного кода." "iOS and Android, one codebase.")")
+$(ss_card "$(L Поддержка Support)" "$(L "Мониторинг, обновления и доработки после запуска." "Monitoring, updates and improvements after launch.")")" "$n")" ;;
+    school)
+      n=$(L "$(ss_pick "Школа «Шаг»" "Курсы «Основа»" "Учебная мастерская" "Открытый класс")" "$(ss_pick "Stepwise School" "Groundwork Courses" "Open Class" "The Study Room")")
+      c=$(ss_pick "#4338ca" "#0f766e" "#b45309")
+      ss_page "$n" "$c" "$(ss_body "$n" "$(ss_nav "$(L Курсы Courses)" "$(L Преподаватели Teachers)" "$(L Расписание Schedule)")" \
+        "$(L "Онлайн-курсы для тех, кто учится после работы." "Online courses for people who study after work.")" \
+        "$(L "Короткие уроки, практика каждую неделю и живые разборы с преподавателем." "Short lessons, weekly practice and live reviews with a teacher.")" \
+        "$(ss_card "$(L "Английский для работы" "English for work")" "$(L "Письма, созвоны и презентации." "Emails, calls and presentations.")" "#e0e7ff,#6366f1" "$(L "8 недель" "8 weeks")")
+$(ss_card "$(L "Основы программирования" "Programming basics")" "$(L "Python с нуля до первого проекта." "Python from zero to a first project.")" "#ccfbf1,#0d9488" "$(L "10 недель" "10 weeks")")
+$(ss_card "$(L "Рисунок и композиция" "Drawing and composition")" "$(L "Скетчинг и цвет для начинающих." "Sketching and colour for beginners.")" "#fef3c7,#d97706" "$(L "6 недель" "6 weeks")")" "$n" "$(L "Набор на весну открыт" "Spring enrolment is open")")" ;;
     app)
       n=$(ss_pick "Tasko" "Calmly" "Notebloom" "Habitly" "Focusly")
       c=$(ss_pick "#2563eb" "#db2777" "#16a34a")
-      ss_page "$n — a calm way to plan your day" "$c" "<header><b>$n</b><nav><a href=\"#\">Features</a><a href=\"#\">Pricing</a><a href=\"#\">FAQ</a></nav></header>
-<main><section class=\"hero\"><h1>Plan less. Do more.</h1><p>$n keeps your tasks, notes and habits in one quiet place. No ads, no noise.</p><span class=\"btn\">Coming soon to iOS and Android</span></section>
-<section class=\"grid\">
-<div class=\"card\"><h3>Today view</h3><p>Only what matters for today.</p></div>
-<div class=\"card\"><h3>Works offline</h3><p>Your data stays on your device.</p></div>
-<div class=\"card\"><h3>Gentle reminders</h3><p>Nudges, not alarms.</p></div>
-</section></main><footer>© $y $n</footer>" ;;
+      ss_page "$n — $(L "спокойное планирование дня" "a calm way to plan your day")" "$c" "$(ss_body "$n" "$(ss_nav "$(L Возможности Features)" "$(L Цены Pricing)" "$(L Вопросы FAQ)")" \
+        "$(L "Планируй меньше. Успевай больше." "Plan less. Do more.")" \
+        "$(L "$n хранит задачи, заметки и привычки в одном тихом месте. Без рекламы и шума." "$n keeps your tasks, notes and habits in one quiet place. No ads, no noise.")" \
+        "$(ss_card "$(L "Только сегодня" "Today view")" "$(L "Только то, что важно сегодня." "Only what matters for today.")")
+$(ss_card "$(L "Работает без интернета" "Works offline")" "$(L "Данные остаются на твоём устройстве." "Your data stays on your device.")")
+$(ss_card "$(L "Мягкие напоминания" "Gentle reminders")" "$(L "Подсказки, а не будильники." "Nudges, not alarms.")")" "$n" "$(L "Скоро в iOS и Android" "Coming soon to iOS and Android")")" ;;
     docs)
       n=$(ss_pick "Fluxkit" "Tinyqueue" "Gridwork" "Lumen CLI" "Parcel Lite")
       c=$(ss_pick "#0969da" "#8250df" "#1a7f37")
-      ss_page "$n documentation" "$c" "<header><b>$n <span class=\"muted\">docs</span></b><nav><a href=\"#\">Guide</a><a href=\"#\">API</a><a href=\"#\">Changelog</a></nav></header>
-<main><section class=\"hero\"><h1>Getting started</h1><p>$n is a small open-source toolkit. This guide covers installation, configuration and the first steps.</p></section>
-<section class=\"grid\">
-<div class=\"card\"><h3>1. Install</h3><p><code>npm install $(echo "$n" | tr 'A-Z ' 'a-z-')</code></p></div>
-<div class=\"card\"><h3>2. Configure</h3><p>Create a config file and set your defaults.</p></div>
-<div class=\"card\"><h3>3. Run</h3><p>Start the dev server and open the dashboard.</p></div>
-</section></main><footer>© $y $n contributors · MIT License</footer>" ;;
+      ss_page "$n — $(L "документация" "documentation")" "$c" "$(ss_body "$n <span class=\"muted\">docs</span>" "$(ss_nav "$(L Руководство Guide)" API "$(L "Что нового" Changelog)")" \
+        "$(L "Быстрый старт" "Getting started")" \
+        "$(L "$n — небольшой набор инструментов с открытым кодом. Здесь — установка, настройка и первые шаги." "$n is a small open-source toolkit. This guide covers installation, configuration and the first steps.")" \
+        "$(ss_card "$(L "1. Установка" "1. Install")" "<code>npm install $(echo "$n" | tr 'A-Z ' 'a-z-')</code>")
+$(ss_card "$(L "2. Настройка" "2. Configure")" "$(L "Создай файл настроек и задай значения по умолчанию." "Create a config file and set your defaults.")")
+$(ss_card "$(L "3. Запуск" "3. Run")" "$(L "Запусти сервер разработки и открой панель." "Start the dev server and open the dashboard.")")" "$n contributors · MIT License")" ;;
     soon)
-      ss_page "$d" "#111" "<main style=\"min-height:100vh;display:grid;place-items:center;text-align:center\"><div><h1 style=\"font-weight:600\">$d</h1><p class=\"muted\" style=\"font-size:17px\">We are working on something new. Please check back soon.</p></div></main>" ;;
+      ss_page "$d" "#111" "<main style=\"min-height:100vh;display:grid;place-items:center;text-align:center\"><div><h1 style=\"font-weight:600\">$d</h1><p class=\"muted\" style=\"font-size:17px\">$(L "Мы готовим что-то новое. Загляните чуть позже." "We are working on something new. Please check back soon.")</p></div></main>" ;;
     nginx)
       cat <<'EOF'
 <!DOCTYPE html>
@@ -5188,41 +5303,6 @@ EOF
   esac
 }
 
-ss_pick_kind() { # → SS_KIND; список отсортирован по типу сайта
-  local c i=0 k ks=()
-  section "САЙТ-ЗАГЛУШКА"
-  echo "  Посетители (и проверяющие) увидят этот сайт. Название и тексты выбираются случайно."
-  section "ЛИЧНЫЕ САЙТЫ"; for k in blog portfolio photo; do ks+=("$k"); i=$((i+1)); item "$i" "$(ss_kind_name "$k")"; done
-  section "БИЗНЕС";       for k in cafe studio;          do ks+=("$k"); i=$((i+1)); item "$i" "$(ss_kind_name "$k")"; done
-  section "ПРОДУКТЫ";     for k in app docs;             do ks+=("$k"); i=$((i+1)); item "$i" "$(ss_kind_name "$k")"; done
-  section "ПРОСТЫЕ";      for k in soon nginx;           do ks+=("$k"); i=$((i+1)); item "$i" "$(ss_kind_name "$k")"; done
-  hr; item r "Случайный"; item 0 "Отмена"
-  ask "Сайт [r]"; read -r c; c="${c:-r}"
-  [[ "$c" == 0 ]] && return 1
-  if [[ "$c" == r || "$c" == к ]]; then SS_KIND="${ks[RANDOM % 7]}"; return 0; fi   # случайный — из «настоящих» сайтов
-  [[ "$c" =~ ^[0-9]+$ ]] && (( c >= 1 && c <= ${#ks[@]} )) || return 1
-  SS_KIND="${ks[$((c-1))]}"
-}
-
-ss_site_script() { # домен, вид → записать index.html selfsteal (Caddy отдаёт файл сразу, без перезапуска)
-  local b; b=$(ss_html "$2" "$1" | base64 -w0)
-  cat <<EOF
-mkdir -p $SS_DIR/html && printf '%s' '$b' | base64 -d > $SS_DIR/html/index.html && echo "RP:SITE_OK"
-EOF
-}
-
-selfsteal_site_change() {
-  PT_LOCAL=1 pick_targets "ГДЕ СМЕНИТЬ САЙТ" || { echo "  Отменено."; return $RP_CANCEL; }
-  local t dom out
-  ss_pick_kind || { echo "  Отменено."; return $RP_CANCEL; }
-  for t in "${TARGETS[@]}"; do
-    dom=$(run_on "$t" "grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'" 2>/dev/null </dev/null)
-    [[ -n "$dom" ]] || { yel "⚠ $(target_name "$t"): selfsteal не установлен"; continue; }
-    out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
-    local tn kn; tn=$(target_name "$t"); kn=$(ss_kind_name "$SS_KIND")
-    [[ "$out" == *RP:SITE_OK* ]] && green "✔ $tn: https://$dom — $kn" || { yel "⚠ $(target_name "$t"): не получилось"; why_first "$out" ssh; }
-  done
-}
 # ---------- проверка IP ----------
 ch_api() { curl -fsS --max-time 15 -H 'Accept: application/json' "https://check-host.net/$1" 2>/dev/null; }
 
@@ -6131,7 +6211,7 @@ theme_swatch() { # цветные блоки темы
 
 # ---------- версия ----------
 RP_CHANGELOG=(
-  "2.12|new|Сайты-заглушки для selfsteal: блог, портфолио, фотограф, кофейня, IT-студия, лендинг приложения, документация, «скоро открытие», страница nginx — список по типам; название и тексты случайные, чтобы сайты на разных нодах не совпадали. Сменить сайт — Ноды → Selfsteal → Сменить сайт-заглушку, без перезапуска"
+  "2.12|new|Сайты-заглушки для selfsteal: 12 готовых (блог, портфолио, фотограф, подкаст, кофейня, цветочная мастерская, IT-студия, онлайн-школа, лендинг приложения, документация, «скоро открытие», страница nginx) на русском или английском, список по типам, или свой сайт (.html, папка, .zip / .tar.gz). Название и тексты случайные — сайты на разных нодах не совпадают. Сменить — Ноды → Selfsteal → Сменить сайт-заглушку, без перезапуска"
   "2.12|change|Обновить RemnaPilot: только с GitHub — пункт сразу проверяет и обновляет, без выбора «из файла» (обновление из файла осталось в команде rw --self-update файл)"
   "2.12|improve|Установка ноды через домен: вместо IP панели можно ввести её домен (RemnaPilot сам найдёт IP для firewall), сервер ноды — доменом, и тогда он же предлагается доменом ноды"
   "2.12|change|Папка «Установка»: внизу новая группа «Удаление» — «Удалить ноду» и «Удалить панель» рядом с установкой. «Удалить ноду» больше не спрятано в подменю нод"
@@ -9693,7 +9773,33 @@ IP или домен панели (порт ноды откроется толь
 Домен ноды [	Node domain [
 Сервер панели (user@IP или домен, по умолчанию root@)	Panel server (user@IP or domain, root@ by default)
 Новый сервер (user@IP или домен, по умолчанию root@)	New server (user@IP or domain, root@ by default)
-Сайты-заглушки для selfsteal: блог, портфолио, фотограф, кофейня, IT-студия, лендинг приложения, документация, «скоро открытие», страница nginx — список по типам; название и тексты случайные, чтобы сайты на разных нодах не совпадали. Сменить сайт — Ноды → Selfsteal → Сменить сайт-заглушку, без перезапуска	Placeholder sites for selfsteal: blog, portfolio, photographer, café, IT studio, app landing, documentation, "coming soon", nginx page — a list grouped by type; random name and texts so sites on different nodes don't match. Change it in Nodes → Selfsteal → Change placeholder site, no restart
+Сайты-заглушки для selfsteal: 12 готовых (блог, портфолио, фотограф, подкаст, кофейня, цветочная мастерская, IT-студия, онлайн-школа, лендинг приложения, документация, «скоро открытие», страница nginx) на русском или английском, список по типам, или свой сайт (.html, папка, .zip / .tar.gz). Название и тексты случайные — сайты на разных нодах не совпадают. Сменить — Ноды → Selfsteal → Сменить сайт-заглушку, без перезапуска	Placeholder sites for selfsteal: 12 ready ones (blog, portfolio, photographer, podcast, café, flower studio, IT studio, online school, app landing, documentation, "coming soon", nginx page) in Russian or English, a list grouped by type, or your own site (.html, folder, .zip / .tar.gz). Random name and texts — sites on different nodes don't match. Change it in Nodes → Selfsteal → Change placeholder site, no restart
 Обновить RemnaPilot: только с GitHub — пункт сразу проверяет и обновляет, без выбора «из файла» (обновление из файла осталось в команде rw --self-update файл)	Update RemnaPilot: GitHub only — the item checks and updates right away, no "from file" choice (updating from a file is still available as rw --self-update file)
 Установка ноды через домен: вместо IP панели можно ввести её домен (RemnaPilot сам найдёт IP для firewall), сервер ноды — доменом, и тогда он же предлагается доменом ноды	Node install by domain: the panel's domain can be entered instead of its IP (RemnaPilot finds the IP for the firewall), the node server can be given by domain, and then it is offered as the node domain
+Свой сайт	Your own site
+СВОЙ САЙТ	YOUR OWN SITE
+файл .html, папка или архив .zip / .tar.gz на этом сервере	an .html file, a folder or a .zip / .tar.gz archive on this server
+Свой сайт: один файл .html, папка с index.html или архив .zip / .tar.gz с ним (до 20 МБ).	Your own site: one .html file, a folder with index.html or a .zip / .tar.gz archive with it (up to 20 MB).
+Только статические файлы: HTML, CSS, JS, картинки — Caddy отдаёт их как есть.	Static files only: HTML, CSS, JS, images — Caddy serves them as is.
+Путь на этом сервере	Path on this server
+Нет такого файла или папки:	No such file or folder:
+Сайт больше 20 МБ	The site is larger than 20 MB
+убери из него лишнее (видео, исходники)	remove what's not needed (videos, sources)
+Архив .zip не распаковался	The .zip archive didn't unpack
+Архив .tar.gz не распаковался	The .tar.gz archive didn't unpack
+Нужен .html, папка или архив .zip / .tar.gz	An .html file, a folder or a .zip / .tar.gz archive is needed
+В сайте нет index.html	The site has no index.html
+главная страница должна называться index.html	the main page must be named index.html
+✔ Свой сайт:	✔ Your own site:
+файл(ов)	file(s)
+ЯЗЫК САЙТА	SITE LANGUAGE
+Английский	English
+лучше для ноды за границей	better for a node abroad
+Язык [1]	Language [1]
+русский	Russian
+английский	English
+Подкаст	Podcast
+Цветочная мастерская	Flower studio
+Онлайн-школа	Online school
+: не получилось	: failed
 __RP_EN_END__
