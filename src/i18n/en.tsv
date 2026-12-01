@@ -2339,3 +2339,67 @@ IPv6, BBR, swap	IPv6, BBR, swap
 Подбор SNI: выбранный SNI одной кнопкой прописывается в inbound Reality в панели (serverNames и target)	SNI picker: the chosen SNI is set in the panel's Reality inbound with one button (serverNames and target)
 Меню на английском: в главном экране длинное название папки (Protection) больше не сдвигает колонку с числом пунктов	English menu: a long folder name (Protection) no longer shifts the item-count column on the main screen
 README: новые скриншоты — меню папками, папка «Ноды», подбор SNI, темы и «Что нового»	README: new screenshots — folder menu, the Nodes folder, SNI picker, themes and What's new
+Папка «Установка»: внизу новая группа «Удаление» — «Удалить ноду» и «Удалить панель» рядом с установкой. «Удалить ноду» больше не спрятано в подменю нод	The "Install" folder: a new "Removal" group at the bottom — "Remove node" and "Remove panel" next to installation. "Remove node" is no longer hidden in the nodes submenu
+В папке «Прочее» в группе «Удаление» остался только «Удалить RemnaPilot». Номера в полном списке после «Установки» сдвинулись на 2	In the "Other" folder only "Remove RemnaPilot" is left in the "Removal" group. Numbers in the full list after "Install" moved by 2
+панель, ноды, удаление	panel, nodes, removal
+контейнер, образ и каталог ноды	container, image and node directory
+@НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 35	-
+✔ Сайт-заглушка:	✔ Placeholder site:
+⚠ Сайт-заглушка не записался — осталась простая страница	⚠ The placeholder site wasn't written — the simple page stays
+Сменить сайт-заглушку	Change placeholder site
+блог, кофейня, IT-студия…	blog, café, IT studio…
+Selfsteal: сайт-заглушка	Selfsteal: placeholder site
+Документация проекта	Project documentation
+«Скоро открытие»	"Coming soon"
+Стандартная страница nginx	Default nginx page
+САЙТ-ЗАГЛУШКА	PLACEHOLDER SITE
+Посетители (и проверяющие) увидят этот сайт. Название и тексты выбираются случайно.	Visitors (and probers) will see this site. The name and texts are picked at random.
+ЛИЧНЫЕ САЙТЫ	PERSONAL SITES
+БИЗНЕС	BUSINESS
+ПРОДУКТЫ	PRODUCTS
+ПРОСТЫЕ	SIMPLE
+Случайный	Random
+Сайт [r]	Site [r]
+ГДЕ СМЕНИТЬ САЙТ	WHERE TO CHANGE THE SITE
+Блог о путешествиях	Travel blog
+Портфолио дизайнера	Designer portfolio
+Фотограф	Photographer
+Кофейня	Café
+IT-студия	IT studio
+Лендинг приложения	App landing page
+Сервер (user@IP или домен, по умолчанию root@):	Server (user@IP or domain, root@ by default):
+IP или домен панели (порт ноды откроется только для него; пусто — пропустить) [	Panel IP or domain (the node port opens only for it; empty — skip) [
+» — не IP и не домен	" is neither an IP nor a domain
+не найден в DNS — укажи IP панели	not found in DNS — enter the panel IP
+Домен ноды [	Node domain [
+Сервер панели (user@IP или домен, по умолчанию root@)	Panel server (user@IP or domain, root@ by default)
+Новый сервер (user@IP или домен, по умолчанию root@)	New server (user@IP or domain, root@ by default)
+Сайты-заглушки для selfsteal: 12 готовых (блог, портфолио, фотограф, подкаст, кофейня, цветочная мастерская, IT-студия, онлайн-школа, лендинг приложения, документация, «скоро открытие», страница nginx) на русском или английском, список по типам, или свой сайт (.html, папка, .zip / .tar.gz). Название и тексты случайные — сайты на разных нодах не совпадают. Сменить — Ноды → Selfsteal → Сменить сайт-заглушку, без перезапуска	Placeholder sites for selfsteal: 12 ready ones (blog, portfolio, photographer, podcast, café, flower studio, IT studio, online school, app landing, documentation, "coming soon", nginx page) in Russian or English, a list grouped by type, or your own site (.html, folder, .zip / .tar.gz). Random name and texts — sites on different nodes don't match. Change it in Nodes → Selfsteal → Change placeholder site, no restart
+Обновить RemnaPilot: только с GitHub — пункт сразу проверяет и обновляет, без выбора «из файла» (обновление из файла осталось в команде rw --self-update файл)	Update RemnaPilot: GitHub only — the item checks and updates right away, no "from file" choice (updating from a file is still available as rw --self-update file)
+Установка ноды через домен: вместо IP панели можно ввести её домен (RemnaPilot сам найдёт IP для firewall), сервер ноды — доменом, и тогда он же предлагается доменом ноды	Node install by domain: the panel's domain can be entered instead of its IP (RemnaPilot finds the IP for the firewall), the node server can be given by domain, and then it is offered as the node domain
+Свой сайт	Your own site
+СВОЙ САЙТ	YOUR OWN SITE
+файл .html, папка или архив .zip / .tar.gz на этом сервере	an .html file, a folder or a .zip / .tar.gz archive on this server
+Свой сайт: один файл .html, папка с index.html или архив .zip / .tar.gz с ним (до 20 МБ).	Your own site: one .html file, a folder with index.html or a .zip / .tar.gz archive with it (up to 20 MB).
+Только статические файлы: HTML, CSS, JS, картинки — Caddy отдаёт их как есть.	Static files only: HTML, CSS, JS, images — Caddy serves them as is.
+Путь на этом сервере	Path on this server
+Нет такого файла или папки:	No such file or folder:
+Сайт больше 20 МБ	The site is larger than 20 MB
+убери из него лишнее (видео, исходники)	remove what's not needed (videos, sources)
+Архив .zip не распаковался	The .zip archive didn't unpack
+Архив .tar.gz не распаковался	The .tar.gz archive didn't unpack
+Нужен .html, папка или архив .zip / .tar.gz	An .html file, a folder or a .zip / .tar.gz archive is needed
+В сайте нет index.html	The site has no index.html
+главная страница должна называться index.html	the main page must be named index.html
+✔ Свой сайт:	✔ Your own site:
+файл(ов)	file(s)
+ЯЗЫК САЙТА	SITE LANGUAGE
+Английский	English
+лучше для ноды за границей	better for a node abroad
+Язык [1]	Language [1]
+русский	Russian
+английский	English
+Подкаст	Podcast
+Цветочная мастерская	Flower studio
+Онлайн-школа	Online school
+: не получилось	: failed

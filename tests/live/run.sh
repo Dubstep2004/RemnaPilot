@@ -281,12 +281,15 @@ out=$(fn 'api GET /api/keygen && echo "OK $API_CODE"'); has "API-токен ра
 check "nginx работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnawave-nginx 2>/dev/null)" == running ]]'
 
 sec "v2.8: selfsteal на этом сервере"
-out=$(printf '1\nss.rp-live.test\n\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal" "$out"
+out=$(printf '1\nss.rp-live.test\n\n5\n2\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal" "$out"
 printf '%s\n' "$out" | grep -E '/3|✔|✖|⚠|rc=' | sed 's/^/      │ /'
 has "Caddy работает" "Caddy работает" "$out"
 check "контейнер selfsteal запущен" '[[ "$(docker inspect -f "{{.State.Status}}" selfsteal 2>/dev/null)" == running ]]'
 check "сайт слушает только 127.0.0.1:9443" 'ss -ltnH "sport = :9443" | grep -q "127.0.0.1:9443" && ! ss -ltnH "sport = :9443" | grep -q "0.0.0.0:9443"'
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1/ -H 'Host: ss.rp-live.test'); check "порт 80 перекидывает на https (HTTP $code)" '[[ "$code" == 301 || "$code" == 308 ]]'
+check "сайт-заглушка — кофейня на русском" 'grep -q "кофе" /opt/selfsteal/html/index.html'
+out=$(printf '1\n12\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "Стандартная страница nginx" "$out"
+check "selfsteal отдаёт новый сайт сразу, без перезапуска" 'docker exec selfsteal cat /srv/index.html | grep -q "Welcome to nginx"'
 out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "selfsteal удалён" "selfsteal удалён" "$out"
 check "контейнер selfsteal удалён" '! docker ps -a --format "{{.Names}}" | grep -qx selfsteal'
 
@@ -364,7 +367,7 @@ check "панель работает" panel_up
 
 sec "v2.8: меню на английском — новые экраны"
 echo flat > /etc/rw/menu_mode
-for n in 2 4 5 20 21 22 29 30 31 32 33 34 37; do
+for n in 2 4 5 6 22 23 24 31 32 33 34 35 36 39; do
   o=$(printf '%s\n\n\n0\n\n0\n0\n0\n' "$n" | RP_LANG=en RP_NO_LIVE=1 TERM=xterm-256color timeout 60 script -qc "bash '$RP'" /dev/null 2>&1 | plain)
   left=$(perl -CSD -Mutf8 -ne 'print if /\p{Cyrillic}/ && !/Язык|Русский/' <<< "$o" | sort -u)
   check "пункт $n на английском" '[[ -z "$left" ]]'; [[ -n "$left" ]] && printf '%s\n' "$left" | head -5 | sed 's/^/      │ /'

@@ -601,7 +601,7 @@ mp_list() {
 
 mp_add() {
   local name host port out
-  ask "Сервер панели (user@IP, по умолчанию root@)"; read -r host; [[ -n "$host" ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  ask "Сервер панели (user@IP или домен, по умолчанию root@)"; read -r host; [[ -n "$host" ]] || { echo "  Отменено."; return $RP_CANCEL; }
   [[ "$host" == *@* ]] || host="root@$host"
   ask "SSH-порт [22]"; read -r port; port="${port:-22}"
   [[ "$port" =~ ^[0-9]+$ ]] || { fail "Некорректный порт: $port"; return 1; }

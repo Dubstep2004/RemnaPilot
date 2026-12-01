@@ -42,7 +42,24 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.11.1
+## 🆕 What's new in v2.12
+
+#### ✨ New
+
+- Placeholder sites for selfsteal: 12 ready ones (blog, portfolio, photographer, podcast, café, flower studio, IT studio, online school, app landing, documentation, "coming soon", nginx page) in Russian or English, a list grouped by type, or your own site (.html, folder, .zip / .tar.gz). Random name and texts — sites on different nodes don't match. Change it in Nodes → Selfsteal → Change placeholder site, no restart
+
+#### 🚀 Improved
+
+- Node install by domain: the panel's domain can be entered instead of its IP (RemnaPilot finds the IP for the firewall), the node server can be given by domain, and then it is offered as the node domain
+
+#### 🔄 Changed
+
+- Update RemnaPilot: GitHub only — the item checks and updates right away, no "from file" choice (updating from a file is still available as rw --self-update file)
+- The "Install" folder: a new "Removal" group at the bottom — "Remove node" and "Remove panel" next to installation. "Remove node" is no longer hidden in the nodes submenu
+- In the "Other" folder only "Remove RemnaPilot" is left in the "Removal" group. Numbers in the full list after "Install" moved by 2
+
+<details>
+<summary><b>Previous version — v2.11.1</b></summary>
 
 #### 🐛 Fixed
 
@@ -51,20 +68,6 @@ rw
 #### 🔄 Changed
 
 - README: new screenshots — folder menu, the Nodes folder, SNI picker, themes and What's new
-
-<details>
-<summary><b>Previous version — v2.11</b></summary>
-
-#### ✨ New
-
-- SNI picker: a summary with the best SNI and backups, a check against the list of sites unavailable from Russia, and a ready list of popular sites when there are no neighbors
-- SNI picker: the chosen SNI is set in the panel's Reality inbound with one button (serverNames and target)
-
-#### 🚀 Improved
-
-- SNI picker: the check runs on the node itself over SSH — where Reality will run, not on the panel server
-- SNI picker: junk is filtered out — service names, hashes, IP-based names (nip.io), other people's VPN domains; a neighbor's domain must point to its IP in DNS and have a real certificate
-- SNI picker: all candidates are checked in parallel, ✔ first by ping, then ⚠ with the reason; unsuitable ones in one line. Lines fit the window
 
 </details>
 
@@ -152,7 +155,7 @@ rw
 ### 🚫 Nodes: protocols, disguise and blocking
 - **Ready Xray profiles**: Reality, XHTTP, Trojan, Hysteria2 and "all in one"
 - **Hysteria2 on node**: certificate, NET_ADMIN, UDP port — one button
-- **Selfsteal for Reality** — your own site on the node domain
+- **Selfsteal for Reality** — your own site on the node domain, 12 placeholder sites in Russian or English, or your own site
 - **Torrent blocking** (Xray rule or Torrent Blocker)
 - **Ad and tracker blocking** for all clients
 - **Reality SNI picker** right on the node: junk filtering, best SNI and backups, set into the profile

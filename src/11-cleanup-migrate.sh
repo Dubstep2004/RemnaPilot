@@ -147,7 +147,7 @@ migrate_panel() {
    6. Подскажу, какие DNS-записи поменять
    Старая панель останется (остановленной) — можно вернуться.
 EOF
-  ask "Новый сервер (user@IP, по умолчанию root@)"; read -r host
+  ask "Новый сервер (user@IP или домен, по умолчанию root@)"; read -r host
   [[ -n "$host" ]] || return 0; [[ "$host" == *@* ]] || host="root@$host"
   ask "SSH-порт [22]"; read -r port; port="${port:-22}"
   sshc=(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -p "$port" "$host")
