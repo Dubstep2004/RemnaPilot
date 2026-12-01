@@ -5030,11 +5030,12 @@ ss_info_script() { echo "[ -d $SS_DIR ] || { echo RP:NOSS; exit 0; }; d=\$(cat $
 node_reweb_ask() { # цель → NODE_REWEB: keep | caddy | nginx | none; NODE_REWEB_DOM — домен сайта
   local out cw="" cd="" c
   out=$(run_on "$1" "$(ss_info_script)" 2>/dev/null </dev/null)
-  [[ "$out" =~ RP:SS\ ([a-z]+)\ ?([^[:space:]]*) ]] && { cw="${BASH_REMATCH[1]}"; cd="${BASH_REMATCH[2]}"; }
+  [[ "$out" =~ RP:SS\ ([a-z-]+)\ ?([^[:space:]]*) ]] && { cw="${BASH_REMATCH[1]}"; cd="${BASH_REMATCH[2]}"; }
   NODE_REWEB_DOM="$cd"
   section "ВЕБ-СЕРВЕР НА НОДЕ (SELFSTEAL)"
   if [[ -n "$cw" ]]; then
-    item 1 "Оставить как есть" "$([[ $cw == nginx ]] && echo Nginx || echo Caddy)${cd:+ · $cd}"
+    local cl=Caddy; [[ "$cw" == nginx ]] && cl=Nginx; [[ "$cw" == panel-* ]] && cl="веб-сервер панели"
+    item 1 "Оставить как есть" "$cl${cd:+ · $cd}"
     item 2 "Caddy" "со случайным сайтом-заглушкой"; item 3 "Nginx" "со случайным сайтом-заглушкой"
     item 4 "Убрать веб-сервер" "сайт-заглушка удалится"
   else
@@ -5055,9 +5056,11 @@ node_reweb_apply() { # цель, keep|caddy|nginx|none
   local out
   case "$2" in
     keep) return 0 ;;
-    none) out=$(run_on "$1" "$(selfsteal_rm_script)" 2>&1 </dev/null)
+    none) if [[ "$1" == local ]] && ss_panel_on; then panel_selfsteal_rm; return; fi
+          out=$(run_on "$1" "$(selfsteal_rm_script)" 2>&1 </dev/null)
           [[ "$out" == *RP:REMOVED* ]] && green "✔ Веб-сервер с сайтом-заглушкой убран" || { yel "⚠ Веб-сервер убрать не получилось"; why_first "$out" ssh; return 1; } ;;
-    *) run_on "$1" "$(selfsteal_rm_script)" >/dev/null 2>&1 </dev/null
+    *) if [[ "$1" == local ]] && ss_panel_on; then info "Сайт-заглушку уже отдаёт веб-сервер панели — оставляю"; return 0; fi
+       run_on "$1" "$(selfsteal_rm_script)" >/dev/null 2>&1 </dev/null
        NODE_WEB="$2" node_web_up "$1" "$NODE_REWEB_DOM" ;;
   esac
 }
@@ -10576,4 +10579,6 @@ WARP на ноде — ChatGPT, Gemini, Netflix через Cloudflare? [y/N]	WAR
 Порт 80 занят — показываю, кем, и предлагаю остановить его (docker-контейнер или службу) прямо из установки	Port 80 busy — shows what holds it and offers to stop it (docker container or service) right from the install
 Установка ноды на сервере с панелью: сайт-заглушку отдаёт веб-сервер панели на 127.0.0.1:8443, а не отдельный Caddy или Nginx на порту 80	Node install on the panel server: the placeholder site is served by the panel web server on 127.0.0.1:8443, not a separate Caddy or Nginx on port 80
 Проверка домена ноды при установке показывалась дважды	The node domain check was shown twice during install
+Сайт-заглушку уже отдаёт веб-сервер панели — оставляю	The panel web server already serves the placeholder site — keeping it
+веб-сервер панели	panel web server
 __RP_EN_END__

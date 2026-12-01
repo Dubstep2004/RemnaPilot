@@ -2556,3 +2556,5 @@ WARP на ноде — ChatGPT, Gemini, Netflix через Cloudflare? [y/N]	WAR
 Порт 80 занят — показываю, кем, и предлагаю остановить его (docker-контейнер или службу) прямо из установки	Port 80 busy — shows what holds it and offers to stop it (docker container or service) right from the install
 Установка ноды на сервере с панелью: сайт-заглушку отдаёт веб-сервер панели на 127.0.0.1:8443, а не отдельный Caddy или Nginx на порту 80	Node install on the panel server: the placeholder site is served by the panel web server on 127.0.0.1:8443, not a separate Caddy or Nginx on port 80
 Проверка домена ноды при установке показывалась дважды	The node domain check was shown twice during install
+Сайт-заглушку уже отдаёт веб-сервер панели — оставляю	The panel web server already serves the placeholder site — keeping it
+веб-сервер панели	panel web server
