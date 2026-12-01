@@ -2369,7 +2369,8 @@ pi_admin_create() { # домен панели → суперадмин со сл
   jwt=$(jget 'j["response"]["accessToken"]' <<< "$API_OUT")
   ( umask 077; printf 'Панель Remnawave: https://%s\nЛогин: %s\nПароль: %s\n' "$1" "$u" "$p" > "$PI_ADMIN_FILE" )
   PI_ADMIN_U="$u"; PI_ADMIN_P="$p"
-  if API_TOKEN="$jwt" api POST /api/tokens '{"name":"RemnaPilot","expiresInDays":3650}'; then
+  if API_TOKEN="$jwt" api POST /api/tokens '{"name":"RemnaPilot","expiresInDays":3650}' \
+     || API_TOKEN="$jwt" api POST /api/tokens '{"tokenName":"RemnaPilot","tokenDescription":"RemnaPilot"}'; then
     t=$(jget 'j["response"]["token"]' <<< "$API_OUT")
     [[ -n "$t" ]] && { mkdir -p /etc/rw; ( umask 077; printf '%s\n' "$t" > "$API_CONF" ); }
   fi
@@ -2521,6 +2522,7 @@ panel_uninstall() {
 
   step "Удаляю каталог панели"
   rm -rf "${dir:?}"
+  rm -f "$API_CONF" "$PI_ADMIN_FILE"   # токен и пароль админа от удалённой панели больше не нужны
   if [[ "$(bk_get SCHED off)" != off ]]; then bk_set SCHED off; bk_install_cron; info "Автобэкап выключен — бэкапить больше нечего"; fi
   steps_done "Удаление панели"
   green "✔ Панель удалена."
@@ -6523,6 +6525,7 @@ RP_CHANGELOG=(
   "2.14|new|Переустановить панель: можно сменить веб-сервер — оставить текущий или поставить другой (Nginx ↔ Caddy). Домены, подписка, страница подписки, закрытый вход и защита от перебора переносятся; старый веб-сервер сохраняется в копии"
   "2.14|new|Selfsteal на Nginx или Caddy на выбор. Nginx: сертификат через certbot, продление и перезагрузка сами, сайт только на 127.0.0.1"
   "2.14|fix|Подсказки «куда нажать» вели на старые названия пунктов (Установить панель, Установка и обновление нод → Удалить ноду)"
+  "2.14|fix|Удалить панель: оставались API-токен RemnaPilot и файл с паролем админа от удалённой панели"
   "2.14|fix|Selfsteal: после установки сайта-заглушки проверка сертификата всегда показывала «не выпущен»"
   "2.13|new|Переустановить ноду: Установка → Переустановить ноду. Свежий образ и новый контейнер, docker-compose, SECRET_KEY и порт сохраняются — нода остаётся в панели. Здесь или на нодах по SSH, сразу на нескольких"
   "2.13|change|Папка «Установка» разложена по группам: Установка, Переустановка (панель и нода), Удаление (нода и панель). Номера в полном списке после «Установки» сдвинулись на 1"
@@ -10219,4 +10222,5 @@ Remnawave + Nginx или Caddy + HTTPS	Remnawave + Nginx or Caddy + HTTPS
 Администратор панели создаётся при установке сам: случайный логин и пароль показываются в конце и сохраняются в /root/remnawave-admin.txt (только root); API-токен для RemnaPilot — тоже сразу	The panel administrator is created during install: a random login and password are shown at the end and saved in /root/remnawave-admin.txt (root only); the API token for RemnaPilot is created right away too
 Переустановка: Панель + нода · Панель · Нода · Страница подписки — в группе «Переустановка»	Reinstall: Panel + node · Panel · Node · Subscription page — in the "Reinstall" group
 Подсказки «куда нажать» вели на старые названия пунктов (Установить панель, Установка и обновление нод → Удалить ноду)	"Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
+Удалить панель: оставались API-токен RemnaPilot и файл с паролем админа от удалённой панели	Delete panel: the RemnaPilot API token and the admin password file of the removed panel were left behind
 __RP_EN_END__

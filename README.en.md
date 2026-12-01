@@ -56,6 +56,7 @@ rw
 #### 🐛 Fixed
 
 - "Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
+- Delete panel: the RemnaPilot API token and the admin password file of the removed panel were left behind
 - Selfsteal: after installing a placeholder site the certificate check always said "not issued"
 
 <details>

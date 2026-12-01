@@ -208,7 +208,8 @@ pi_admin_create() { # домен панели → суперадмин со сл
   jwt=$(jget 'j["response"]["accessToken"]' <<< "$API_OUT")
   ( umask 077; printf 'Панель Remnawave: https://%s\nЛогин: %s\nПароль: %s\n' "$1" "$u" "$p" > "$PI_ADMIN_FILE" )
   PI_ADMIN_U="$u"; PI_ADMIN_P="$p"
-  if API_TOKEN="$jwt" api POST /api/tokens '{"name":"RemnaPilot","expiresInDays":3650}'; then
+  if API_TOKEN="$jwt" api POST /api/tokens '{"name":"RemnaPilot","expiresInDays":3650}' \
+     || API_TOKEN="$jwt" api POST /api/tokens '{"tokenName":"RemnaPilot","tokenDescription":"RemnaPilot"}'; then
     t=$(jget 'j["response"]["token"]' <<< "$API_OUT")
     [[ -n "$t" ]] && { mkdir -p /etc/rw; ( umask 077; printf '%s\n' "$t" > "$API_CONF" ); }
   fi
@@ -360,6 +361,7 @@ panel_uninstall() {
 
   step "Удаляю каталог панели"
   rm -rf "${dir:?}"
+  rm -f "$API_CONF" "$PI_ADMIN_FILE"   # токен и пароль админа от удалённой панели больше не нужны
   if [[ "$(bk_get SCHED off)" != off ]]; then bk_set SCHED off; bk_install_cron; info "Автобэкап выключен — бэкапить больше нечего"; fi
   steps_done "Удаление панели"
   green "✔ Панель удалена."
