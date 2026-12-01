@@ -54,7 +54,7 @@ set -o pipefail
 export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # cron даёт урезанный PATH
 RP_NAME="RemnaPilot"
 RP_CANCEL=10        # код «отменено пользователем»: не успех и не ошибка (журнал пишет «отменено»)
-RP_VERSION="2.14"
+RP_VERSION="2.15"
 CERT_METHOD="${CERT_METHOD:-}"
 STOPPED_CT=(); STOPPED_SVC=(); FW_OPENED=()
 
@@ -1399,7 +1399,8 @@ remove_domains() {
   local panel sub all=() cand=() i c sel=() d ans f certs=() cf names first left
   panel=$(detect_old); sub=$(sub_host)
   mapfile -t all < <(all_proxy_domains)
-  for d in "${all[@]}"; do [[ "$d" == "$panel" || "$d" == "$sub" ]] || cand+=("$d"); done
+  local ssd; ssd=$(ss_panel_dom)
+  for d in "${all[@]}"; do [[ "$d" == "$panel" || "$d" == "$sub" || "$d" == "$ssd" ]] || cand+=("$d"); done
 
   box_top
   box_line "${C_MUT}$(padr "Панель" 10)${C0}${CB}${panel:-—}${C0}  ${C_MUT}(не удаляется)${C0}"
@@ -1894,8 +1895,12 @@ ssh_target() { # $1 user@host, $2 port → печатает sudo-префикс
 
 node_install_local() {
   NP_DOMAIN_DEF=""; ask_node_params || return 1
+  node_web_ask || return $?
+  node_warp_ask
   node_script "$NP_PORT" "$NP_SECRET" "$NP_PANEL" | bash || return 1
   node_domain_check "$NP_DOMAIN" "$(curl -4 -s --max-time 5 https://ifconfig.me)"
+  node_web_up local "$NP_DOMAIN"
+  node_warp_up local
 }
 
 node_install_remote() {
@@ -1906,6 +1911,8 @@ node_install_remote() {
   local hh="${host#*@}"; NP_DOMAIN_DEF=""
   [[ "$hh" =~ ^[0-9.]+$ || "$hh" == *:* ]] || NP_DOMAIN_DEF="$hh"   # сервер указан доменом — он же домен ноды
   ask_node_params || return 1
+  node_web_ask || return $?
+  node_warp_ask
   echo "Подключаюсь к $host..."
   local log rc; log=$(mktemp)
   node_script "$NP_PORT" "$NP_SECRET" "$NP_PANEL" | \
@@ -1916,6 +1923,8 @@ node_install_remote() {
     node_domain_check "$NP_DOMAIN" "$(ip_of "${host#*@}")"
     read -rp "Добавить в список для массового обновления? Имя [${host#*@}]: " name
     node_list_add "${name:-${host#*@}}" "$host" "$port"
+    node_web_up "${name:-${host#*@}}|$host|$port" "$NP_DOMAIN"
+    node_warp_up "${name:-${host#*@}}|$host|$port"
   else
     fail "Нода не установилась на $host"; why_first "$(tail -c 8000 "$log")" ssh docker apt
     [[ "${host%%@*}" != root ]] && todo "пользователь не root — ему нужен sudo без пароля"
@@ -2066,13 +2075,15 @@ node_reinstall() {
   else pick_targets "КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }; fi
   echo "Переустановка ноды: свежий образ и новый контейнер. docker-compose, SECRET_KEY и порт остаются —"
   echo "нода останется в панели, перенастраивать ничего не нужно. Клиенты отключатся примерно на минуту."
+  local nw=keep
+  if (( ${#TARGETS[@]} == 1 )); then node_reweb_ask "${TARGETS[0]}" || return $?; nw="$NODE_REWEB"; fi
   if [[ -z "${NR_YES:-}" ]]; then ask "Переустановить? [y/N]"; read -r out; [[ "$out" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }; fi
   local bad=0
   for t in "${TARGETS[@]}"; do
     nm=$(target_name "$t")
     out=$(run_on "$t" "$(node_reinstall_script)" 2>&1 </dev/null)
     case "$out" in
-      *RP:REINSTALLED*) green "✔ $nm: нода переустановлена (${out##*RP:REINSTALLED })" ;;
+      *RP:REINSTALLED*) green "✔ $nm: нода переустановлена (${out##*RP:REINSTALLED })"; node_reweb_apply "$t" "$nw" || bad=1 ;;
       *RP:NONODE*)      yel "⚠ $nm: ноды нет"; bad=1 ;;
       *RP:PULLFAIL*)    fail "$nm: образ не скачался — нода не тронута" docker "${out#*RP:PULLFAIL}"; bad=1 ;;
       *RP:UPFAIL*|*RP:NOTRUNNING*) fail "$nm: нода не запустилась после переустановки" container "$out"; todo "логи: docker logs --tail 30 remnanode"; bad=1 ;;
@@ -4366,6 +4377,12 @@ panel_node_local() {
   else pick=1; fi
   IFS=$'\t' read -r puuid pname inb ports <<< "$(sed -n "${pick}p" <<< "$profs")"
   web443=$(port_busy 443 && port_owner 443)
+  local ssd=""
+  section "САЙТ-ЗАГЛУШКА (SELFSTEAL)"
+  echo "  Веб-сервер панели отдаст случайный сайт на домене ноды на 127.0.0.1:$SS_PANEL_PORT — Reality будет маскироваться под него."
+  pi_ask_domain "Домен ноды для сайта (Enter — без сайта)" ssd 1 || return $RP_CANCEL
+  [[ -n "$ssd" && "$ssd" == "$(detect_old)" ]] && { fail "Это домен панели — для сайта нужен домен ноды"; return 1; }
+  node_warp_ask
   [[ " $ports " == *" 443 "* && -n "$web443" ]] && yel "⚠ В профиле «$pname» есть inbound на порту 443, а его занимает веб-сервер панели ($web443) — этот inbound не запустится. Смени ему порт или используй Selfsteal (Ноды → Selfsteal для Reality)."
 
   steps 4
@@ -4394,6 +4411,8 @@ print(json.dumps({"name":os.environ["N"],"address":os.environ["A"],"port":int(os
   else st=$(jget 'j["response"].get("lastStatusMessage") or ""' <<< "$API_OUT"); yel "⚠ Панель пока не подключилась к ноде: $st"; todo "логи ноды: docker logs --tail 30 remnanode"; fi
   steps_done "Нода на сервере панели"
   echo "  Хосты для клиентов укажи с публичным адресом сервера (домен или IP), не $gw."
+  [[ -n "$ssd" ]] && panel_selfsteal_up "$ssd"
+  node_warp_up local
 }
 
 # ---------- правила Xray во всех профилях: торренты, реклама ----------
@@ -4798,20 +4817,35 @@ reality_apply() { # SNI, target (127.0.0.1:порт для selfsteal или до
 }
 
 selfsteal_install() {
+  # SS_T, SS_WEB, SS_DOM — заранее выбранные нода, веб-сервер и домен (установка ноды); SS_RANDOM=1 — случайный сайт без вопросов
   local dom port out inst t web W
-  PT_LOCAL=1 pick_targets "КУДА СТАВИТЬ SELFSTEAL (на сервер с нодой)" || { echo "  Отменено."; return $RP_CANCEL; }
-  (( ${#TARGETS[@]} == 1 )) || { fail "Selfsteal ставится на одну ноду за раз"; return 1; }
-  t="${TARGETS[0]}"
-  section "ВЕБ-СЕРВЕР"
-  item 1 "Caddy" "сам выпускает и продлевает сертификат"
-  item 2 "Nginx" "сертификат через certbot, продление само"
-  ask "Веб-сервер [1]"; read -r web
-  case "${web:-1}" in 1) web=caddy; W=Caddy ;; 2) web=nginx; W=Nginx ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
-  echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 ($W получает по нему сертификат)."
-  pi_ask_domain "Домен ноды (например de.example.com)" dom || { echo "  Отменено."; return $RP_CANCEL; }
-  ask "Внутренний порт сайта [9443]"; read -r port; port="${port:-9443}"
-  [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
-  ss_pick_kind || { echo "  Отменено."; return $RP_CANCEL; }
+  if [[ -n "${SS_T:-}" ]]; then t="$SS_T"
+  else
+    PT_LOCAL=1 pick_targets "КУДА СТАВИТЬ SELFSTEAL (на сервер с нодой)" || { echo "  Отменено."; return $RP_CANCEL; }
+    (( ${#TARGETS[@]} == 1 )) || { fail "Selfsteal ставится на одну ноду за раз"; return 1; }
+    t="${TARGETS[0]}"
+  fi
+  web="${SS_WEB:-}"
+  if [[ -z "$web" ]]; then
+    section "ВЕБ-СЕРВЕР"
+    item 1 "Caddy" "сам выпускает и продлевает сертификат"
+    item 2 "Nginx" "сертификат через certbot, продление само"
+    ask "Веб-сервер [1]"; read -r web
+    case "${web:-1}" in 1) web=caddy ;; 2) web=nginx ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+  fi
+  [[ "$web" == nginx ]] && W=Nginx || { web=caddy; W=Caddy; }
+  [[ "$t" == local ]] && ss_panel_on && { fail "Сайт-заглушка уже стоит через веб-сервер панели ($(ss_panel_dom))"; todo "убрать его: Ноды → Selfsteal для Reality → Удалить"; return 1; }
+  dom="${SS_DOM:-}"
+  if [[ -z "$dom" ]]; then
+    echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 ($W получает по нему сертификат)."
+    pi_ask_domain "Домен ноды (например de.example.com)" dom || { echo "  Отменено."; return $RP_CANCEL; }
+  fi
+  if [[ -n "${SS_RANDOM:-}" ]]; then port=9443; ss_random
+  else
+    ask "Внутренний порт сайта [9443]"; read -r port; port="${port:-9443}"
+    [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
+    ss_pick_kind || { echo "  Отменено."; return $RP_CANCEL; }
+  fi
   [[ "$t" == local ]] && node_domain_check "$dom" "$(curl -4 -s --max-time 5 https://ifconfig.me)" || node_domain_check "$dom" "$(ip_of "$(cut -d'|' -f2 <<< "$t" | cut -d@ -f2)")"
 
   steps 3
@@ -4832,6 +4866,7 @@ selfsteal_install() {
   out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
   local kn; kn=$(ss_label)
   [[ "$out" == *RP:SITE_OK* ]] && green "✔ Сайт-заглушка: $kn" || yel "⚠ Сайт-заглушка не записался — осталась простая страница"
+  [[ -n "${SS_RANDOM:-}" ]] && echo "  Заменить на другой или свой сайт: Ноды → Selfsteal для Reality → Сменить сайт-заглушку"
 
   step "Проверяю сертификат"
   if [[ "$inst" == *RP:CERT* && "$inst" != *RP:CERT_FAIL* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
@@ -4853,6 +4888,7 @@ selfsteal_remove() {
   PT_LOCAL=1 pick_targets "ГДЕ УБРАТЬ SELFSTEAL" || { echo "  Отменено."; return $RP_CANCEL; }
   local t out
   for t in "${TARGETS[@]}"; do
+    [[ "$t" == local ]] && ss_panel_on && { panel_selfsteal_rm; continue; }
     out=$(run_on "$t" "$(selfsteal_rm_script)" 2>&1)
     [[ "$out" == *RP:REMOVED* ]] && green "✔ $(target_name "$t"): selfsteal удалён" || { yel "⚠ $(target_name "$t"): не получилось"; why_first "$out" ssh; }
   done
@@ -4865,7 +4901,10 @@ selfsteal_menu() {
     screen "Selfsteal для Reality"; echo
     st=$(docker ps -a --filter name=^selfsteal$ --format '{{.Status}}' 2>/dev/null)
     box_top
-    if [[ -n "$st" ]]; then
+    if ss_panel_on; then
+      local pw; pw=$(sed 's/panel-//' "$SS_DIR/web")
+      box_line "$(dot ok) $(padr "Этот сервер" 12)$(ss_panel_dom) · веб-сервер панели ($pw)"
+    elif [[ -n "$st" ]]; then
       local sd sw; sd=$(cat "$SS_DIR/domain" 2>/dev/null || grep -m1 -oE '^https://[^ ]+' "$SS_DIR/Caddyfile" 2>/dev/null | sed 's|https://||')
       sw=$(cat "$SS_DIR/web" 2>/dev/null || echo caddy)
       box_line "$(dot ok) $(padr "Этот сервер" 12)$sd · $sw · $st"
@@ -4951,6 +4990,60 @@ ipv6_menu() {
 }
 
 # ---------- добавить ноду в панель: установка по SSH + регистрация через API ----------
+node_web_ask() { # → NODE_WEB: caddy | nginx | пусто (без веб-сервера)
+  section "ВЕБ-СЕРВЕР НА НОДЕ (SELFSTEAL)"
+  echo "  Свой сайт на домене ноды с настоящим сертификатом — Reality маскируется под него."
+  echo "  Сайт-заглушка выбирается случайно; заменить на другой или свой можно потом."
+  item 1 "Caddy" "сам выпускает и продлевает сертификат"
+  item 2 "Nginx" "сертификат через certbot, продление само"
+  item 3 "Без веб-сервера" "только нода"
+  ask "Веб-сервер [1]"; read -r NODE_WEB
+  case "${NODE_WEB:-1}" in 1) NODE_WEB=caddy ;; 2) NODE_WEB=nginx ;; 3) NODE_WEB="" ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+}
+
+node_web_up() { # цель (local | имя|user@host|порт), домен ноды — Nginx/Caddy со случайным сайтом-заглушкой
+  [[ -n "${NODE_WEB:-}" ]] || return 0
+  echo; bold "Ставлю $([[ $NODE_WEB == nginx ]] && echo Nginx || echo Caddy) с сайтом-заглушкой на ноду"
+  SS_T="$1" SS_WEB="$NODE_WEB" SS_DOM="$2" SS_RANDOM=1 selfsteal_install
+}
+
+ss_info_script() { echo "[ -d $SS_DIR ] || { echo RP:NOSS; exit 0; }; d=\$(cat $SS_DIR/domain 2>/dev/null || grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'); w=\$(cat $SS_DIR/web 2>/dev/null || echo caddy); echo \"RP:SS \$w \$d\""; }
+
+node_reweb_ask() { # цель → NODE_REWEB: keep | caddy | nginx | none; NODE_REWEB_DOM — домен сайта
+  local out cw="" cd="" c
+  out=$(run_on "$1" "$(ss_info_script)" 2>/dev/null </dev/null)
+  [[ "$out" =~ RP:SS\ ([a-z]+)\ ?([^[:space:]]*) ]] && { cw="${BASH_REMATCH[1]}"; cd="${BASH_REMATCH[2]}"; }
+  NODE_REWEB_DOM="$cd"
+  section "ВЕБ-СЕРВЕР НА НОДЕ (SELFSTEAL)"
+  if [[ -n "$cw" ]]; then
+    item 1 "Оставить как есть" "$([[ $cw == nginx ]] && echo Nginx || echo Caddy)${cd:+ · $cd}"
+    item 2 "Caddy" "со случайным сайтом-заглушкой"; item 3 "Nginx" "со случайным сайтом-заглушкой"
+    item 4 "Убрать веб-сервер" "сайт-заглушка удалится"
+  else
+    item 1 "Без веб-сервера" "как сейчас"
+    item 2 "Caddy" "со случайным сайтом-заглушкой"; item 3 "Nginx" "со случайным сайтом-заглушкой"
+  fi
+  ask "Веб-сервер [1]"; read -r c
+  case "${c:-1}" in
+    1) NODE_REWEB=keep ;; 2) NODE_REWEB=caddy ;; 3) NODE_REWEB=nginx ;;
+    4) [[ -n "$cw" ]] || { echo "  Отменено."; return $RP_CANCEL; }; NODE_REWEB=none ;;
+    *) echo "  Отменено."; return $RP_CANCEL ;;
+  esac
+  [[ "$NODE_REWEB" == none ]] && yel "⚠ Если Reality смотрит на этот сайт (target 127.0.0.1:…), верни в inbound прежний target и serverNames."
+  return 0
+}
+
+node_reweb_apply() { # цель, keep|caddy|nginx|none
+  local out
+  case "$2" in
+    keep) return 0 ;;
+    none) out=$(run_on "$1" "$(selfsteal_rm_script)" 2>&1 </dev/null)
+          [[ "$out" == *RP:REMOVED* ]] && green "✔ Веб-сервер с сайтом-заглушкой убран" || { yel "⚠ Веб-сервер убрать не получилось"; why_first "$out" ssh; return 1; } ;;
+    *) run_on "$1" "$(selfsteal_rm_script)" >/dev/null 2>&1 </dev/null
+       NODE_WEB="$2" node_web_up "$1" "$NODE_REWEB_DOM" ;;
+  esac
+}
+
 pn_pick_profile() { # → PN_PUUID PN_PNAME PN_INB PN_PORTS; 0 — выбран
   local profs n pick i name
   api GET /api/config-profiles || { fail "Не получил профили конфигурации"; cause "$(api_msg)"; return 1; }
@@ -5000,6 +5093,8 @@ node_add_remote() {
   [[ -z "$dom" ]] || valid_domain "$dom" || { fail "«$dom» — не похоже на домен"; return 1; }
   name="${dom:-$hh}"; ask "Имя ноды в панели [$name]"; read -r a; name="${a:-$name}"
   pn_pick_profile || return $?
+  node_web_ask || return $?
+  node_warp_ask
   pip=$(curl -4 -s --max-time 5 https://ifconfig.me)
 
   steps 3
@@ -5018,6 +5113,8 @@ node_add_remote() {
   [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
   pn_register "$name" "$addr" "$nport" || { steps_done; return 1; }
   steps_done "Нода в панели"
+  node_web_up "${name// /_}|$host|$sport" "$dom"
+  node_warp_up "${name// /_}|$host|$sport"
 }
 
 panel_node_install() { # «Панель + нода на одном сервере»: нет панели — сначала ставим её
@@ -5033,6 +5130,123 @@ panel_node_reinstall() { # «Переустановить панель + нод�
   panel_reinstall || return $?
   node_dir >/dev/null 2>&1 || { yel "⚠ Ноды на этом сервере нет — переустановил только панель."; return 0; }
   echo; NR_YES=1 TARGETS_FORCE=local node_reinstall
+}
+
+# ---------- WARP при установке ноды ----------
+node_warp_ask() { # → NODE_WARP: 1 | пусто
+  local a
+  ask "WARP на ноде — ChatGPT, Gemini, Netflix через Cloudflare? [y/N]"; read -r a
+  [[ "$a" =~ ^[YyДд]$ ]] && NODE_WARP=1 || NODE_WARP=""
+  return 0
+}
+
+node_warp_up() { # цель
+  [[ -n "${NODE_WARP:-}" ]] || return 0
+  local out r; echo; bold "Ставлю WARP на ноду"
+  out=$(run_on "$1" "$(warp_script_install)" 2>&1 </dev/null)
+  r=$(grep -m1 '^RESULT' <<< "$out")
+  if [[ "$r" == "RESULT OK"* ]]; then green "✔ WARP: ${r#RESULT OK }"; echo; warp_snippet
+  else yel "⚠ WARP не встал: ${r#RESULT FAIL }"; grep -v '^RESULT' <<< "$out" | tail -3 | sed 's/^/    /'
+       todo "поставить позже: Ноды → WARP на ноде"; fi
+  return 0
+}
+
+# ---------- сайт-заглушка на сервере панели (панель + нода на одном сервере) ----------
+# Сайт отдаёт веб-сервер панели (Nginx или Caddy) на домене ноды, только на 127.0.0.1:8443; Reality ноды смотрит туда.
+SS_PANEL_PORT=8443
+# Файлы — в /opt/selfsteal (как у обычного selfsteal), поэтому «Сменить сайт-заглушку» работает так же.
+ss_panel_on()  { [[ "$(cat "$SS_DIR/web" 2>/dev/null)" == panel-* ]]; }
+ss_panel_dom() { ss_panel_on && cat "$SS_DIR/domain" 2>/dev/null; }
+
+ss_mount() { # compose add|rm — каталог selfsteal в volumes и порт 127.0.0.1:8443 в ports веб-сервера панели
+  local c="$1" v="$SS_DIR:$SS_DIR:ro" p="127.0.0.1:$SS_PANEL_PORT:$SS_PANEL_PORT"
+  if [[ "$2" == add ]]; then
+    grep -q "$SS_DIR:$SS_DIR" "$c" || L="      - $v" perl -0pi -e '$ok = s{^(    volumes:[ \t]*\n)}{$1$ENV{L}\n}m; END { exit !$ok }' "$c" || return 1
+    grep -q "$p" "$c" || L="      - '$p'" perl -0pi -e '$ok = s{^(    ports:[ \t]*\n)}{$1$ENV{L}\n}m; END { exit !$ok }' "$c" || return 1
+  else
+    S="$SS_DIR" P="$p" perl -ni -e 'print unless /^\s*-\s*\Q$ENV{S}:$ENV{S}\E/ || /^\s*-\s*.?\Q$ENV{P}\E/' "$c"
+  fi
+}
+
+ss_caddy_block() { # Caddyfile, домен — блок сайта между маркерами; пустой домен — убрать
+  local f="$1" new; new=$(D="$2" R="$SS_DIR/html" P="$SS_PANEL_PORT" perl -0777 -e '
+    my $t = <STDIN>; $t =~ s/\n?^# rp-selfsteal begin\n.*?^# rp-selfsteal end\n//gms;
+    $t =~ s/\n*\z/\n/;
+    $t .= "\n# rp-selfsteal begin\nhttps://$ENV{D}:$ENV{P} {\n    root * $ENV{R}\n    file_server\n}\n# rp-selfsteal end\n" if $ENV{D} ne "";
+    print $t;' < "$f") || return 1
+  printf '%s\n' "$new" > "$f"
+}
+
+ss_nginx_block() { # домен → server {} для сайта-заглушки
+  printf '%s\n' "server {" "    server_name $1;" "    listen $SS_PANEL_PORT ssl;" "    http2 on;" \
+    "    ssl_certificate \"$SS_DIR/ssl/fullchain.pem\";" "    ssl_certificate_key \"$SS_DIR/ssl/privkey.key\";" \
+    "    root $SS_DIR/html;" "    index index.html;" '    location / { try_files $uri $uri/ /index.html; }' "}"
+}
+
+panel_selfsteal_up() { # домен ноды — сайт-заглушка через веб-сервер панели, Reality → 127.0.0.1:443
+  local dom="$1" cdir comp out bk k W
+  need_proxy || return 1
+  cdir=$(dirname "$PROXY_FILE"); comp="$cdir/docker-compose.yml"; [[ -f "$comp" ]] || comp="$cdir/compose.yml"
+  [[ -f "$comp" ]] || { fail "Не нашёл docker-compose веб-сервера панели"; cause "ожидал его рядом с $PROXY_FILE"; return 1; }
+  docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx selfsteal && { fail "Selfsteal уже стоит отдельным контейнером"; todo "сначала удали его: Ноды → Selfsteal для Reality → Удалить"; return 1; }
+  [[ "$PROXY_KIND" == nginx ]] && W=Nginx || W=Caddy
+  port_busy "$SS_PANEL_PORT" && { fail "Порт $SS_PANEL_PORT занят: $(port_owner "$SS_PANEL_PORT")"; cause "сайт-заглушка слушает 127.0.0.1:$SS_PANEL_PORT"; todo "освободи порт и запусти ещё раз"; return 1; }
+  echo; bold "Ставлю сайт-заглушку на $dom через веб-сервер панели ($W)"
+  ss_random
+  mkdir -p "$SS_DIR/html" "$SS_DIR/ssl"
+  ss_html "$SS_KIND" "$dom" > "$SS_DIR/html/index.html"; chmod -R a+rX "$SS_DIR/html"
+  echo "$dom" > "$SS_DIR/domain"; echo "panel-$PROXY_KIND" > "$SS_DIR/web"
+  bk=$(proxy_backup selfsteal); cp -a "$comp" "$comp.bak-selfsteal"
+  if [[ "$PROXY_KIND" == nginx ]]; then
+    if [[ ! -s "$SS_DIR/ssl/fullchain.pem" ]]; then
+      openssl req -x509 -nodes -newkey rsa:2048 -days 7 -subj "/CN=$dom" \
+        -keyout "$SS_DIR/ssl/privkey.key" -out "$SS_DIR/ssl/fullchain.pem" >/dev/null 2>&1
+    fi
+    chmod 644 "$SS_DIR/ssl/privkey.key" "$SS_DIR/ssl/fullchain.pem" 2>/dev/null
+    http_edit "$PROXY_FILE" rp-selfsteal "$(ss_nginx_block "$dom")"
+  else
+    ss_caddy_block "$PROXY_FILE" "$dom"
+  fi
+  if ! ss_mount "$comp" add; then
+    cat "$bk" > "$PROXY_FILE"; rm -f "$SS_DIR/web" "$SS_DIR/domain"
+    fail "Не получилось добавить каталог сайта в docker-compose веб-сервера"; cause "нет строки «volumes:» в $comp"; return 1
+  fi
+  PROXY_LOG=""
+  if ! { out=$(cd "$(dirname "$comp")" && docker compose up -d 2>&1) && sleep 2 && proxy_reload; }; then
+    cat "$bk" > "$PROXY_FILE"; cp -a "$comp.bak-selfsteal" "$comp"; (cd "$(dirname "$comp")" && docker compose up -d >/dev/null 2>&1)
+    rm -f "$SS_DIR/web" "$SS_DIR/domain"
+    fail "Веб-сервер не принял сайт-заглушку — вернул как было"; log_tail "${PROXY_LOG:-$out}" 6; return 1
+  fi
+  green "✔ Сайт-заглушка: $(ss_label) — $dom на 127.0.0.1:$SS_PANEL_PORT (снаружи не виден)"
+  if [[ "$PROXY_KIND" == nginx ]]; then
+    if CERT_KEY="$SS_DIR/ssl/privkey.key" CERT_FULL="$SS_DIR/ssl/fullchain.pem" CERT_EXTRA="$dom" issue_cert "$dom"; then
+      chmod 644 "$SS_DIR/ssl/privkey.key"; proxy_reload
+    else yel "⚠ Сертификат для $dom пока не выпущен — сайт работает с временным"; todo "выпусти позже: Панель → Сертификаты"; fi
+  else
+    for k in $(seq 1 20); do curl -s -o /dev/null --max-time 5 --resolve "$dom:$SS_PANEL_PORT:127.0.0.1" "https://$dom:$SS_PANEL_PORT/" && break; sleep 2; done
+    curl -s -o /dev/null --max-time 5 --resolve "$dom:$SS_PANEL_PORT:127.0.0.1" "https://$dom:$SS_PANEL_PORT/" && green "✔ Сертификат выпущен" \
+      || yel "⚠ Caddy пока не выпустил сертификат для $dom — будет пробовать сам (A-запись должна указывать на этот сервер)"
+  fi
+  echo "  Заменить на другой или свой сайт: Ноды → Selfsteal для Reality → Сменить сайт-заглушку"
+  if ! reality_apply "$dom" "127.0.0.1:$SS_PANEL_PORT"; then
+    echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"
+    echo "    target: 127.0.0.1:$SS_PANEL_PORT · serverNames: [\"$dom\"] · порт inbound — не 443 (его занимает веб-сервер панели)"
+  fi
+  return 0
+}
+
+panel_selfsteal_rm() {
+  local dom comp cdir acme
+  dom=$(ss_panel_dom); need_proxy || return 1
+  cdir=$(dirname "$PROXY_FILE"); comp="$cdir/docker-compose.yml"; [[ -f "$comp" ]] || comp="$cdir/compose.yml"
+  if [[ "$PROXY_KIND" == nginx ]]; then http_edit "$PROXY_FILE" rp-selfsteal ""; else ss_caddy_block "$PROXY_FILE" ""; fi
+  if [[ -f "$comp" ]]; then ss_mount "$comp" rm; (cd "$(dirname "$comp")" && docker compose up -d >/dev/null 2>&1); fi
+  proxy_reload >/dev/null 2>&1
+  if [[ -n "$dom" ]] && acme=$(acme_bin); then
+    "$acme" --remove -d "$dom" >/dev/null 2>&1; rm -rf "$HOME/.acme.sh/$dom" "$HOME/.acme.sh/${dom}_ecc"; rm -f "$HOOK_DIR/$dom"-*.sh
+  fi
+  rm -rf "$SS_DIR"
+  green "✔ Сайт-заглушка ${dom:+$dom }убран из веб-сервера панели"
 }
 # ---------- Hysteria2 на ноде: сертификат, NET_ADMIN, /dev/shm, 443/udp ----------
 # Как в ручной инструкции: сертификат Let's Encrypt (certbot) монтируется в контейнер ноды,
@@ -5390,6 +5604,12 @@ ss_pick_kind() { # → SS_KIND и SS_LANG; список отсортирован
   item 1 "Английский" "лучше для ноды за границей"; item 2 "Русский"
   ask "Язык [1]"; read -r c
   case "${c:-1}" in 1) SS_LANG=en ;; 2) SS_LANG=ru ;; *) return 1 ;; esac
+}
+
+ss_random() { # случайный сайт-заглушка из «настоящих» (без «скоро открытие» и nginx), английский
+  local g k real=()
+  for g in "${SS_GROUPS[@]}"; do for k in ${g#*|}; do [[ "$k" == soon || "$k" == nginx ]] || real+=("$k"); done; done
+  SS_KIND="${real[RANDOM % ${#real[@]}]}"; SS_LANG=en
 }
 
 ss_lang_name() { [[ "$SS_LANG" == ru ]] && echo "русский" || echo "английский"; }
@@ -6518,6 +6738,10 @@ theme_swatch() { # цветные блоки темы
 
 # ---------- версия ----------
 RP_CHANGELOG=(
+  "2.15|new|Панель + нода на одном сервере: сайт-заглушка на домене ноды через веб-сервер панели (Nginx или Caddy) на 127.0.0.1:8443, случайный, Reality смотрит на него"
+  "2.15|new|Установка ноды: WARP одним вопросом (да/нет) — ChatGPT, Gemini, Netflix через Cloudflare"
+  "2.15|new|Переустановка ноды: веб-сервер — оставить, сменить на Nginx или Caddy со случайным сайтом-заглушкой или убрать"
+  "2.15|new|Установка ноды: веб-сервер Nginx или Caddy на выбор (selfsteal). Сайт-заглушка ставится случайный — заменить на другой или свой: Ноды → Selfsteal для Reality → Сменить сайт-заглушку"
   "2.14|new|Новые типы установки: Панель + нода на одном сервере (нет панели — поставит и её) · Панель + страница подписки · Только панель · Нода на этом сервере · Добавить ноду в панель · Страница подписки"
   "2.14|new|Добавить ноду в панель: ставит ноду на другой сервер по SSH (IP или домен), сама берёт SECRET_KEY, добавляет ноду в панель с выбранным профилем и ждёт подключения"
   "2.14|new|Администратор панели создаётся при установке сам: случайный логин и пароль показываются в конце и сохраняются в /root/remnawave-admin.txt (только root); API-токен для RemnaPilot — тоже сразу"
@@ -10223,4 +10447,50 @@ Remnawave + Nginx или Caddy + HTTPS	Remnawave + Nginx or Caddy + HTTPS
 Переустановка: Панель + нода · Панель · Нода · Страница подписки — в группе «Переустановка»	Reinstall: Panel + node · Panel · Node · Subscription page — in the "Reinstall" group
 Подсказки «куда нажать» вели на старые названия пунктов (Установить панель, Установка и обновление нод → Удалить ноду)	"Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
 Удалить панель: оставались API-токен RemnaPilot и файл с паролем админа от удалённой панели	Delete panel: the RemnaPilot API token and the admin password file of the removed panel were left behind
+Заменить на другой или свой сайт: Ноды → Selfsteal для Reality → Сменить сайт-заглушку	Switch to another or your own site: Nodes → Selfsteal for Reality → Change placeholder site
+ВЕБ-СЕРВЕР НА НОДЕ (SELFSTEAL)	WEB SERVER ON THE NODE (SELFSTEAL)
+Свой сайт на домене ноды с настоящим сертификатом — Reality маскируется под него.	Your own site on the node domain with a real certificate — Reality disguises itself as it.
+Сайт-заглушка выбирается случайно; заменить на другой или свой можно потом.	The placeholder site is picked at random; you can switch to another or your own later.
+Без веб-сервера	No web server
+только нода	node only
+с сайтом-заглушкой на ноду	with a placeholder site on the node
+Установка ноды: веб-сервер Nginx или Caddy на выбор (selfsteal). Сайт-заглушка ставится случайный — заменить на другой или свой: Ноды → Selfsteal для Reality → Сменить сайт-заглушку	Node install: Nginx or Caddy web server of your choice (selfsteal). A random placeholder site is installed — switch to another or your own: Nodes → Selfsteal for Reality → Change placeholder site
+Оставить как есть	Keep as is
+со случайным сайтом-заглушкой	with a random placeholder site
+Убрать веб-сервер	Remove web server
+сайт-заглушка удалится	the placeholder site is removed
+⚠ Если Reality смотрит на этот сайт (target 127.0.0.1:…), верни в inbound прежний target и serverNames.	⚠ If Reality points to this site (target 127.0.0.1:…), put the previous target and serverNames back in the inbound.
+✔ Веб-сервер с сайтом-заглушкой убран	✔ Web server with the placeholder site removed
+⚠ Веб-сервер убрать не получилось	⚠ Could not remove the web server
+Переустановка ноды: веб-сервер — оставить, сменить на Nginx или Caddy со случайным сайтом-заглушкой или убрать	Node reinstall: web server — keep, switch to Nginx or Caddy with a random placeholder site, or remove
+Веб-сервер панели отдаст случайный сайт на домене ноды на 127.0.0.1:	The panel web server will serve a random site on the node domain on 127.0.0.1:
+— Reality будет маскироваться под него.	— Reality will disguise itself as it.
+Домен ноды для сайта (Enter — без сайта)	Node domain for the site (Enter — no site)
+Это домен панели — для сайта нужен домен ноды	This is the panel domain — the site needs the node domain
+Сайт-заглушка уже стоит через веб-сервер панели (	The placeholder site is already served by the panel web server (
+убрать его: Ноды → Selfsteal для Reality → Удалить	remove it: Nodes → Selfsteal for Reality → Remove
+веб-сервер панели (	panel web server (
+Ставлю WARP на ноду	Installing WARP on the node
+⚠ WARP не встал:	⚠ WARP failed:
+поставить позже: Ноды → WARP на ноде	install later: Nodes → WARP on node
+Не нашёл docker-compose веб-сервера панели	Panel web server docker-compose not found
+ожидал его рядом с	expected it next to
+Ставлю сайт-заглушку на	Installing the placeholder site on
+через веб-сервер панели (	via the panel web server (
+Не получилось добавить каталог сайта в docker-compose веб-сервера	Could not add the site folder to the web server docker-compose
+нет строки «volumes:» в	no "volumes:" line in
+Веб-сервер не принял сайт-заглушку — вернул как было	The web server rejected the placeholder site — rolled back
+пока не выпущен — сайт работает с временным	not issued yet — the site uses a temporary one
+⚠ Caddy пока не выпустил сертификат для	⚠ Caddy has not issued a certificate for
+— будет пробовать сам (A-запись должна указывать на этот сервер)	yet — it will keep trying (the A record must point to this server)
+"] · порт inbound — не 443 (его занимает веб-сервер панели)	"] · inbound port — not 443 (the panel web server uses it)
+✔ Сайт-заглушка	✔ Placeholder site
+убран из веб-сервера панели	removed from the panel web server
+WARP на ноде — ChatGPT, Gemini, Netflix через Cloudflare? [y/N]	WARP on the node — ChatGPT, Gemini, Netflix via Cloudflare? [y/N]
+САЙТ-ЗАГЛУШКА (SELFSTEAL)	PLACEHOLDER SITE (SELFSTEAL)
+Панель + нода на одном сервере: сайт-заглушка на домене ноды через веб-сервер панели (Nginx или Caddy) на 127.0.0.1:8443, случайный, Reality смотрит на него	Panel + node on one server: placeholder site on the node domain via the panel web server (Nginx or Caddy) on 127.0.0.1:8443, random, Reality points to it
+Установка ноды: WARP одним вопросом (да/нет) — ChatGPT, Gemini, Netflix через Cloudflare	Node install: WARP with one question (yes/no) — ChatGPT, Gemini, Netflix via Cloudflare
+сайт-заглушка слушает 127.0.0.1:	the placeholder site listens on 127.0.0.1:
+освободи порт и запусти ещё раз	free the port and run again
+(снаружи не виден)	(not visible from outside)
 __RP_EN_END__

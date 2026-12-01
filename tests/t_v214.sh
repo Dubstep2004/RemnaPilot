@@ -40,7 +40,7 @@ cat > "$T/bin2/curl" <<'S'
 echo 203.0.113.5
 S
 chmod +x "$T/bin2"/*
-o=$(printf 'node.example.com\n\n\n\n\n' | CALLS="$T/calls2" PATH="$T/bin2:$PATH" run 'NODES_FILE='"$T"'/nodes.list; need_panel(){ :; }; api_ready(){ :; }; ip_of(){ echo 198.51.100.7; }; node_domain_check(){ :; }; sleep(){ :; }
+o=$(printf 'node.example.com\n\n\n\n\n3\n' | CALLS="$T/calls2" PATH="$T/bin2:$PATH" run 'NODES_FILE='"$T"'/nodes.list; need_panel(){ :; }; api_ready(){ :; }; ip_of(){ echo 198.51.100.7; }; node_domain_check(){ :; }; sleep(){ :; }
   api() { case "$1 $2" in "GET /api/config-profiles") API_OUT="{\"response\":{\"configProfiles\":[{\"uuid\":\"P1\",\"name\":\"Def\",\"inbounds\":[{\"uuid\":\"I1\",\"port\":443}]}]}}";;
     "GET /api/keygen") API_OUT="{\"response\":{\"secretKey\":\"SK\"}}";; "POST /api/nodes") echo "BODY $3"; API_OUT="{\"response\":{\"uuid\":\"N1\"}}";;
     "GET /api/nodes/N1") API_OUT="{\"response\":{\"isConnected\":true}}";; esac; return 0; }

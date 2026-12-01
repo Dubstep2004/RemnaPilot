@@ -38,6 +38,12 @@ ss_pick_kind() { # → SS_KIND и SS_LANG; список отсортирован
   case "${c:-1}" in 1) SS_LANG=en ;; 2) SS_LANG=ru ;; *) return 1 ;; esac
 }
 
+ss_random() { # случайный сайт-заглушка из «настоящих» (без «скоро открытие» и nginx), английский
+  local g k real=()
+  for g in "${SS_GROUPS[@]}"; do for k in ${g#*|}; do [[ "$k" == soon || "$k" == nginx ]] || real+=("$k"); done; done
+  SS_KIND="${real[RANDOM % ${#real[@]}]}"; SS_LANG=en
+}
+
 ss_lang_name() { [[ "$SS_LANG" == ru ]] && echo "русский" || echo "английский"; }
 ss_label() { # «Кофейня, русский» или «Свой сайт»
   case "$SS_KIND" in custom|nginx) ss_kind_name "$SS_KIND" ;; *) echo "$(ss_kind_name "$SS_KIND"), $(ss_lang_name)" ;; esac
