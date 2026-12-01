@@ -459,20 +459,34 @@ reality_apply() { # SNI, target (127.0.0.1:порт для selfsteal или до
 }
 
 selfsteal_install() {
+  # SS_T, SS_WEB, SS_DOM — заранее выбранные нода, веб-сервер и домен (установка ноды); SS_RANDOM=1 — случайный сайт без вопросов
   local dom port out inst t web W
-  PT_LOCAL=1 pick_targets "КУДА СТАВИТЬ SELFSTEAL (на сервер с нодой)" || { echo "  Отменено."; return $RP_CANCEL; }
-  (( ${#TARGETS[@]} == 1 )) || { fail "Selfsteal ставится на одну ноду за раз"; return 1; }
-  t="${TARGETS[0]}"
-  section "ВЕБ-СЕРВЕР"
-  item 1 "Caddy" "сам выпускает и продлевает сертификат"
-  item 2 "Nginx" "сертификат через certbot, продление само"
-  ask "Веб-сервер [1]"; read -r web
-  case "${web:-1}" in 1) web=caddy; W=Caddy ;; 2) web=nginx; W=Nginx ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
-  echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 ($W получает по нему сертификат)."
-  pi_ask_domain "Домен ноды (например de.example.com)" dom || { echo "  Отменено."; return $RP_CANCEL; }
-  ask "Внутренний порт сайта [9443]"; read -r port; port="${port:-9443}"
-  [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
-  ss_pick_kind || { echo "  Отменено."; return $RP_CANCEL; }
+  if [[ -n "${SS_T:-}" ]]; then t="$SS_T"
+  else
+    PT_LOCAL=1 pick_targets "КУДА СТАВИТЬ SELFSTEAL (на сервер с нодой)" || { echo "  Отменено."; return $RP_CANCEL; }
+    (( ${#TARGETS[@]} == 1 )) || { fail "Selfsteal ставится на одну ноду за раз"; return 1; }
+    t="${TARGETS[0]}"
+  fi
+  web="${SS_WEB:-}"
+  if [[ -z "$web" ]]; then
+    section "ВЕБ-СЕРВЕР"
+    item 1 "Caddy" "сам выпускает и продлевает сертификат"
+    item 2 "Nginx" "сертификат через certbot, продление само"
+    ask "Веб-сервер [1]"; read -r web
+    case "${web:-1}" in 1) web=caddy ;; 2) web=nginx ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+  fi
+  [[ "$web" == nginx ]] && W=Nginx || { web=caddy; W=Caddy; }
+  dom="${SS_DOM:-}"
+  if [[ -z "$dom" ]]; then
+    echo "Нужен домен ноды с A-записью на её IP и свободный порт 80 ($W получает по нему сертификат)."
+    pi_ask_domain "Домен ноды (например de.example.com)" dom || { echo "  Отменено."; return $RP_CANCEL; }
+  fi
+  if [[ -n "${SS_RANDOM:-}" ]]; then port=9443; ss_random
+  else
+    ask "Внутренний порт сайта [9443]"; read -r port; port="${port:-9443}"
+    [[ "$port" =~ ^[0-9]+$ ]] && (( port > 1024 && port < 65536 )) || { fail "Некорректный порт: $port"; return 1; }
+    ss_pick_kind || { echo "  Отменено."; return $RP_CANCEL; }
+  fi
   [[ "$t" == local ]] && node_domain_check "$dom" "$(curl -4 -s --max-time 5 https://ifconfig.me)" || node_domain_check "$dom" "$(ip_of "$(cut -d'|' -f2 <<< "$t" | cut -d@ -f2)")"
 
   steps 3
@@ -493,6 +507,7 @@ selfsteal_install() {
   out=$(run_on "$t" "$(ss_site_script "$dom" "$SS_KIND")" 2>&1 </dev/null)
   local kn; kn=$(ss_label)
   [[ "$out" == *RP:SITE_OK* ]] && green "✔ Сайт-заглушка: $kn" || yel "⚠ Сайт-заглушка не записался — осталась простая страница"
+  [[ -n "${SS_RANDOM:-}" ]] && echo "  Заменить на другой или свой сайт: Ноды → Selfsteal для Reality → Сменить сайт-заглушку"
 
   step "Проверяю сертификат"
   if [[ "$inst" == *RP:CERT* && "$inst" != *RP:CERT_FAIL* ]]; then green "✔ Сертификат Let's Encrypt выпущен"
@@ -612,6 +627,60 @@ ipv6_menu() {
 }
 
 # ---------- добавить ноду в панель: установка по SSH + регистрация через API ----------
+node_web_ask() { # → NODE_WEB: caddy | nginx | пусто (без веб-сервера)
+  section "ВЕБ-СЕРВЕР НА НОДЕ (SELFSTEAL)"
+  echo "  Свой сайт на домене ноды с настоящим сертификатом — Reality маскируется под него."
+  echo "  Сайт-заглушка выбирается случайно; заменить на другой или свой можно потом."
+  item 1 "Caddy" "сам выпускает и продлевает сертификат"
+  item 2 "Nginx" "сертификат через certbot, продление само"
+  item 3 "Без веб-сервера" "только нода"
+  ask "Веб-сервер [1]"; read -r NODE_WEB
+  case "${NODE_WEB:-1}" in 1) NODE_WEB=caddy ;; 2) NODE_WEB=nginx ;; 3) NODE_WEB="" ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+}
+
+node_web_up() { # цель (local | имя|user@host|порт), домен ноды — Nginx/Caddy со случайным сайтом-заглушкой
+  [[ -n "${NODE_WEB:-}" ]] || return 0
+  echo; bold "Ставлю $([[ $NODE_WEB == nginx ]] && echo Nginx || echo Caddy) с сайтом-заглушкой на ноду"
+  SS_T="$1" SS_WEB="$NODE_WEB" SS_DOM="$2" SS_RANDOM=1 selfsteal_install
+}
+
+ss_info_script() { echo "[ -d $SS_DIR ] || { echo RP:NOSS; exit 0; }; d=\$(cat $SS_DIR/domain 2>/dev/null || grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'); w=\$(cat $SS_DIR/web 2>/dev/null || echo caddy); echo \"RP:SS \$w \$d\""; }
+
+node_reweb_ask() { # цель → NODE_REWEB: keep | caddy | nginx | none; NODE_REWEB_DOM — домен сайта
+  local out cw="" cd="" c
+  out=$(run_on "$1" "$(ss_info_script)" 2>/dev/null </dev/null)
+  [[ "$out" =~ RP:SS\ ([a-z]+)\ ?([^[:space:]]*) ]] && { cw="${BASH_REMATCH[1]}"; cd="${BASH_REMATCH[2]}"; }
+  NODE_REWEB_DOM="$cd"
+  section "ВЕБ-СЕРВЕР НА НОДЕ (SELFSTEAL)"
+  if [[ -n "$cw" ]]; then
+    item 1 "Оставить как есть" "$([[ $cw == nginx ]] && echo Nginx || echo Caddy)${cd:+ · $cd}"
+    item 2 "Caddy" "со случайным сайтом-заглушкой"; item 3 "Nginx" "со случайным сайтом-заглушкой"
+    item 4 "Убрать веб-сервер" "сайт-заглушка удалится"
+  else
+    item 1 "Без веб-сервера" "как сейчас"
+    item 2 "Caddy" "со случайным сайтом-заглушкой"; item 3 "Nginx" "со случайным сайтом-заглушкой"
+  fi
+  ask "Веб-сервер [1]"; read -r c
+  case "${c:-1}" in
+    1) NODE_REWEB=keep ;; 2) NODE_REWEB=caddy ;; 3) NODE_REWEB=nginx ;;
+    4) [[ -n "$cw" ]] || { echo "  Отменено."; return $RP_CANCEL; }; NODE_REWEB=none ;;
+    *) echo "  Отменено."; return $RP_CANCEL ;;
+  esac
+  [[ "$NODE_REWEB" == none ]] && yel "⚠ Если Reality смотрит на этот сайт (target 127.0.0.1:…), верни в inbound прежний target и serverNames."
+  return 0
+}
+
+node_reweb_apply() { # цель, keep|caddy|nginx|none
+  local out
+  case "$2" in
+    keep) return 0 ;;
+    none) out=$(run_on "$1" "$(selfsteal_rm_script)" 2>&1 </dev/null)
+          [[ "$out" == *RP:REMOVED* ]] && green "✔ Веб-сервер с сайтом-заглушкой убран" || { yel "⚠ Веб-сервер убрать не получилось"; why_first "$out" ssh; return 1; } ;;
+    *) run_on "$1" "$(selfsteal_rm_script)" >/dev/null 2>&1 </dev/null
+       NODE_WEB="$2" node_web_up "$1" "$NODE_REWEB_DOM" ;;
+  esac
+}
+
 pn_pick_profile() { # → PN_PUUID PN_PNAME PN_INB PN_PORTS; 0 — выбран
   local profs n pick i name
   api GET /api/config-profiles || { fail "Не получил профили конфигурации"; cause "$(api_msg)"; return 1; }
@@ -661,6 +730,7 @@ node_add_remote() {
   [[ -z "$dom" ]] || valid_domain "$dom" || { fail "«$dom» — не похоже на домен"; return 1; }
   name="${dom:-$hh}"; ask "Имя ноды в панели [$name]"; read -r a; name="${a:-$name}"
   pn_pick_profile || return $?
+  node_web_ask || return $?
   pip=$(curl -4 -s --max-time 5 https://ifconfig.me)
 
   steps 3
@@ -679,6 +749,7 @@ node_add_remote() {
   [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
   pn_register "$name" "$addr" "$nport" || { steps_done; return 1; }
   steps_done "Нода в панели"
+  node_web_up "${name// /_}|$host|$sport" "$dom"
 }
 
 panel_node_install() { # «Панель + нода на одном сервере»: нет панели — сначала ставим её

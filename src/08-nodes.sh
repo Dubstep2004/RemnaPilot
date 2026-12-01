@@ -95,8 +95,10 @@ ssh_target() { # $1 user@host, $2 port → печатает sudo-префикс
 
 node_install_local() {
   NP_DOMAIN_DEF=""; ask_node_params || return 1
+  node_web_ask || return $?
   node_script "$NP_PORT" "$NP_SECRET" "$NP_PANEL" | bash || return 1
   node_domain_check "$NP_DOMAIN" "$(curl -4 -s --max-time 5 https://ifconfig.me)"
+  node_web_up local "$NP_DOMAIN"
 }
 
 node_install_remote() {
@@ -107,6 +109,7 @@ node_install_remote() {
   local hh="${host#*@}"; NP_DOMAIN_DEF=""
   [[ "$hh" =~ ^[0-9.]+$ || "$hh" == *:* ]] || NP_DOMAIN_DEF="$hh"   # сервер указан доменом — он же домен ноды
   ask_node_params || return 1
+  node_web_ask || return $?
   echo "Подключаюсь к $host..."
   local log rc; log=$(mktemp)
   node_script "$NP_PORT" "$NP_SECRET" "$NP_PANEL" | \
@@ -117,6 +120,7 @@ node_install_remote() {
     node_domain_check "$NP_DOMAIN" "$(ip_of "${host#*@}")"
     read -rp "Добавить в список для массового обновления? Имя [${host#*@}]: " name
     node_list_add "${name:-${host#*@}}" "$host" "$port"
+    node_web_up "${name:-${host#*@}}|$host|$port" "$NP_DOMAIN"
   else
     fail "Нода не установилась на $host"; why_first "$(tail -c 8000 "$log")" ssh docker apt
     [[ "${host%%@*}" != root ]] && todo "пользователь не root — ему нужен sudo без пароля"
@@ -267,13 +271,15 @@ node_reinstall() {
   else pick_targets "КАКУЮ НОДУ ПЕРЕУСТАНОВИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }; fi
   echo "Переустановка ноды: свежий образ и новый контейнер. docker-compose, SECRET_KEY и порт остаются —"
   echo "нода останется в панели, перенастраивать ничего не нужно. Клиенты отключатся примерно на минуту."
+  local nw=keep
+  if (( ${#TARGETS[@]} == 1 )); then node_reweb_ask "${TARGETS[0]}" || return $?; nw="$NODE_REWEB"; fi
   if [[ -z "${NR_YES:-}" ]]; then ask "Переустановить? [y/N]"; read -r out; [[ "$out" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }; fi
   local bad=0
   for t in "${TARGETS[@]}"; do
     nm=$(target_name "$t")
     out=$(run_on "$t" "$(node_reinstall_script)" 2>&1 </dev/null)
     case "$out" in
-      *RP:REINSTALLED*) green "✔ $nm: нода переустановлена (${out##*RP:REINSTALLED })" ;;
+      *RP:REINSTALLED*) green "✔ $nm: нода переустановлена (${out##*RP:REINSTALLED })"; node_reweb_apply "$t" "$nw" || bad=1 ;;
       *RP:NONODE*)      yel "⚠ $nm: ноды нет"; bad=1 ;;
       *RP:PULLFAIL*)    fail "$nm: образ не скачался — нода не тронута" docker "${out#*RP:PULLFAIL}"; bad=1 ;;
       *RP:UPFAIL*|*RP:NOTRUNNING*) fail "$nm: нода не запустилась после переустановки" container "$out"; todo "логи: docker logs --tail 30 remnanode"; bad=1 ;;

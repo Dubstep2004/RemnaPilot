@@ -42,7 +42,15 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.14
+## 🆕 What's new in v2.15
+
+#### ✨ New
+
+- Node reinstall: web server — keep, switch to Nginx or Caddy with a random placeholder site, or remove
+- Node install: Nginx or Caddy web server of your choice (selfsteal). A random placeholder site is installed — switch to another or your own: Nodes → Selfsteal for Reality → Change placeholder site
+
+<details>
+<summary><b>Previous version — v2.14</b></summary>
 
 #### ✨ New
 
@@ -58,17 +66,6 @@ rw
 - "Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
 - Delete panel: the RemnaPilot API token and the admin password file of the removed panel were left behind
 - Selfsteal: after installing a placeholder site the certificate check always said "not issued"
-
-<details>
-<summary><b>Previous version — v2.13</b></summary>
-
-#### ✨ New
-
-- Reinstall node: Install → Reinstall node. A fresh image and a new container; docker-compose, SECRET_KEY and the port are kept — the node stays in the panel. Here or on nodes over SSH, several at once
-
-#### 🔄 Changed
-
-- The "Install" folder is split into groups: Install, Reinstall (panel and node), Removal (node and panel). Numbers in the full list after "Install" moved by 1
 
 </details>
 

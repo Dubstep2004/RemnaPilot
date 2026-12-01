@@ -2492,3 +2492,19 @@ Remnawave + Nginx или Caddy + HTTPS	Remnawave + Nginx or Caddy + HTTPS
 Переустановка: Панель + нода · Панель · Нода · Страница подписки — в группе «Переустановка»	Reinstall: Panel + node · Panel · Node · Subscription page — in the "Reinstall" group
 Подсказки «куда нажать» вели на старые названия пунктов (Установить панель, Установка и обновление нод → Удалить ноду)	"Where to click" hints pointed to old item names (Install panel, Node install and update → Delete node)
 Удалить панель: оставались API-токен RemnaPilot и файл с паролем админа от удалённой панели	Delete panel: the RemnaPilot API token and the admin password file of the removed panel were left behind
+Заменить на другой или свой сайт: Ноды → Selfsteal для Reality → Сменить сайт-заглушку	Switch to another or your own site: Nodes → Selfsteal for Reality → Change placeholder site
+ВЕБ-СЕРВЕР НА НОДЕ (SELFSTEAL)	WEB SERVER ON THE NODE (SELFSTEAL)
+Свой сайт на домене ноды с настоящим сертификатом — Reality маскируется под него.	Your own site on the node domain with a real certificate — Reality disguises itself as it.
+Сайт-заглушка выбирается случайно; заменить на другой или свой можно потом.	The placeholder site is picked at random; you can switch to another or your own later.
+Без веб-сервера	No web server
+только нода	node only
+с сайтом-заглушкой на ноду	with a placeholder site on the node
+Установка ноды: веб-сервер Nginx или Caddy на выбор (selfsteal). Сайт-заглушка ставится случайный — заменить на другой или свой: Ноды → Selfsteal для Reality → Сменить сайт-заглушку	Node install: Nginx or Caddy web server of your choice (selfsteal). A random placeholder site is installed — switch to another or your own: Nodes → Selfsteal for Reality → Change placeholder site
+Оставить как есть	Keep as is
+со случайным сайтом-заглушкой	with a random placeholder site
+Убрать веб-сервер	Remove web server
+сайт-заглушка удалится	the placeholder site is removed
+⚠ Если Reality смотрит на этот сайт (target 127.0.0.1:…), верни в inbound прежний target и serverNames.	⚠ If Reality points to this site (target 127.0.0.1:…), put the previous target and serverNames back in the inbound.
+✔ Веб-сервер с сайтом-заглушкой убран	✔ Web server with the placeholder site removed
+⚠ Веб-сервер убрать не получилось	⚠ Could not remove the web server
+Переустановка ноды: веб-сервер — оставить, сменить на Nginx или Caddy со случайным сайтом-заглушкой или убрать	Node reinstall: web server — keep, switch to Nginx or Caddy with a random placeholder site, or remove

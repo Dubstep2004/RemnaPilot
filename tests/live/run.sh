@@ -345,12 +345,26 @@ check "хук продления перезапускает ноду" '[[ -x /et
 check "нода работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnanode 2>/dev/null)" == running ]]'
 
 sec "v2.13: переустановка ноды"
-out=$(printf '1\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); noerr "переустановка ноды" "$out"
+out=$(printf '1\n1\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); noerr "переустановка ноды" "$out"
 has "нода переустановлена" "нода переустановлена" "$out"
 check "нода работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnanode 2>/dev/null)" == running ]]'
 check "настройки сохранились (сертификат и NET_ADMIN в compose)" 'grep -q "cert.pem:ro" /opt/remnanode/docker-compose.yml && grep -q NET_ADMIN /opt/remnanode/docker-compose.yml'
 for i in $(seq 1 20); do st=$(fn 'api GET /api/nodes >/dev/null; echo "$API_OUT"' | python3 -c 'import json,sys; print(" ".join(n["name"]+":"+str(n["isConnected"]) for n in json.load(sys.stdin)["response"]))'); grep -q "local:True" <<< "$st" && break; sleep 3; done
 check "панель снова видит ноду" 'grep -q "local:True" <<< "$st"'
+
+sec "v2.15: переустановка ноды — веб-сервер Nginx со случайным сайтом, потом убрать"
+out=$(printf '1\n3\ny\nss3.rp-live.test\n0\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); noerr "переустановка с Nginx" "$out"
+printf '%s\n' "$out" | grep -E '✔|✖|⚠|rc=' | sed 's/^/      │ /'
+has "нода переустановлена" "нода переустановлена" "$out"
+has "Nginx с сайтом поставлен" "Nginx работает" "$out"
+has "сайт-заглушка выбран случайно и подсказано, как сменить" "Сменить сайт-заглушку" "$out"
+check "контейнер selfsteal на nginx" '[[ "$(docker inspect -f "{{.Config.Image}}" selfsteal 2>/dev/null)" == nginx:* ]]'
+check "сайт-заглушка записан" '[[ -s /opt/selfsteal/html/index.html ]] && ! grep -q "Welcome to nginx" /opt/selfsteal/html/index.html'
+out=$(printf '1\n1\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); has "повторно: текущий веб-сервер показан" "Оставить как есть" "$out"
+check "…и остался на месте" '[[ "$(docker inspect -f "{{.State.Status}}" selfsteal 2>/dev/null)" == running ]]'
+out=$(printf '1\n4\ny\n' | fn 'apply_ui; node_reinstall; echo "rc=$?"'); has "веб-сервер убран" "Веб-сервер с сайтом-заглушкой убран" "$out"
+check "контейнер selfsteal удалён" '! docker ps -a --format "{{.Names}}" | grep -qx selfsteal'
+check "нода работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnanode 2>/dev/null)" == running ]]'
 
 sec "v2.9: готовые профили Xray — всё в одном (Reality + XHTTP + Hysteria2)"
 # SNI по умолчанию, домен ноды, порты 10443/18443 (443/tcp занят nginx панели), UDP 443; все ноды; хосты на домен ноды; порты не открывать
