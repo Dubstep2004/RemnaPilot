@@ -311,6 +311,11 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1/ -H 
 check "сайт-заглушка — кофейня на русском" 'grep -q "кофе" /opt/selfsteal/html/index.html'
 out=$(printf '1\n12\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "Стандартная страница nginx" "$out"
 check "selfsteal отдаёт новый сайт сразу, без перезапуска" 'docker exec selfsteal cat /srv/index.html | grep -q "Welcome to nginx"'
+out=$(printf '1\n127.0.0.1\n8445\n0\n' | fn 'apply_ui; ss_preview; echo "rc=$?"'); noerr "v2.17: просмотр на Caddy" "$out"
+has "v2.17: Caddy принял порт просмотра" "Открыто: https://ss.rp-live.test:8445" "$out"
+check "…в Caddyfile блок просмотра" 'grep -q "^https://ss.rp-live.test:8445 {" /opt/selfsteal/Caddyfile'
+out=$(printf '1\n1\n' | fn 'apply_ui; ss_preview'); has "v2.17: Caddy — просмотр закрыт" "Просмотр закрыт" "$out"
+check "…блок и правила убраны" '! grep -q rp-preview /opt/selfsteal/Caddyfile && ! iptables -S INPUT | grep -q rp-preview'
 out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "selfsteal удалён" "selfsteal удалён" "$out"
 check "контейнер selfsteal удалён" '! docker ps -a --format "{{.Names}}" | grep -qx selfsteal'
 
@@ -328,6 +333,28 @@ check "ACME-проверка доступна на 80" 'mkdir -p /opt/selfsteal/
 check "хук продления для nginx" '[[ -x /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh ]]'
 out=$(printf '1\n7\n2\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "IT-студия" "$out"
 check "nginx отдаёт новый сайт сразу" 'curl -sk --max-time 5 --resolve ss2.rp-live.test:9443:127.0.0.1 https://ss2.rp-live.test:9443/ | grep -q "веб- и мобильные"'
+sec "v2.17: проверка «снаружи» и просмотр сайта только для своего IP"
+grep -q " ss2.rp-live.test" /etc/hosts || echo "127.0.0.1 ss2.rp-live.test" >> /etc/hosts
+out=$(printf '1\n' | fn 'apply_ui; ss_check_outside; echo "rc=$?"'); noerr "проверка снаружи" "$out"
+printf '%s\n' "$out" | grep -E '✔|✖|⚠|rc=' | sed 's/^/      │ /'
+has "DNS проверен" "DNS: ss2.rp-live.test" "$out"
+has "на 443 не тот сертификат — понятно, что поправить" "сертификат не для ss2.rp-live.test" "$out"
+has "…и подсказан target" "target 127.0.0.1:9443" "$out"
+check "…и вернула ошибку" '[[ "$out" != *rc=0* ]]'
+out=$(printf '1\n127.0.0.1\n8444\n5\n' | fn 'apply_ui; ss_preview; echo "rc=$?"'); noerr "просмотр сайта" "$out"
+printf '%s\n' "$out" | grep -E '✔|✖|⚠|rc=' | sed 's/^/      │ /'
+has "открыт" "Открыто: https://ss2.rp-live.test:8444" "$out"
+check "порт 8444 открыт только для 127.0.0.1 (правила iptables)" 'iptables -S INPUT | grep -- "--comment rp-preview" | grep -q "127.0.0.1/32.*ACCEPT" && iptables -S INPUT | grep -- "--comment rp-preview" | grep -q "DROP"'
+check "сайт виден на 8444" 'curl -sk --max-time 5 --resolve ss2.rp-live.test:8444:127.0.0.1 https://ss2.rp-live.test:8444/ | grep -qi "<html"'
+check "закроется сам (таймер)" 'systemctl list-timers --all 2>/dev/null | grep -q rp-preview-close'
+check "nginx принял конфиг" 'docker exec selfsteal nginx -t >/dev/null 2>&1'
+out=$(fn 'apply_ui; ss_info local; echo "PV=$SI_PV IP=$SI_PVIP"'); has "состояние просмотра сохранено" "PV=8444 IP=127.0.0.1" "$out"
+out=$(printf '1\n1\n' | fn 'apply_ui; ss_preview; echo "rc=$?"'); has "просмотр закрыт" "Просмотр закрыт" "$out"
+check "правила убраны" '! iptables -S INPUT | grep -q rp-preview'
+check "порт 8444 больше не слушается" '! ss -ltnH "sport = :8444" | grep -q .'
+check "в nginx.conf следов нет, сайт на 9443 работает" '! grep -q rp-preview /opt/selfsteal/nginx.conf && curl -sk --max-time 5 --resolve ss2.rp-live.test:9443:127.0.0.1 https://ss2.rp-live.test:9443/ | grep -qi "<html"'
+check "таймер убран" '! systemctl list-timers --all 2>/dev/null | grep -q rp-preview-close'
+sed -i '/ ss2.rp-live.test$/d' /etc/hosts
 out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "selfsteal nginx удалён" "selfsteal удалён" "$out"
 check "хук продления удалён" '[[ ! -e /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh ]]'
 

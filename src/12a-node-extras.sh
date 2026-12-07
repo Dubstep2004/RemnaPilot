@@ -544,6 +544,9 @@ selfsteal_install() {
     echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"; reality_snippet "$dom" "$port"
   fi
   steps_done "Selfsteal"
+  echo; ss_check_outside "$t" || echo "  Проверить ещё раз, когда поправишь: Ноды → Selfsteal для Reality → Проверить снаружи"
+  echo "  Посмотреть сайт в браузере: Ноды → Selfsteal для Reality → Посмотреть сайт (порт только для тебя)"
+  return 0
 }
 
 selfsteal_remove() {
@@ -577,13 +580,17 @@ selfsteal_menu() {
     section "ДЕЙСТВИЯ"
     item 1 "Установить selfsteal" "здесь или на ноде по SSH"
     item 2 "Сменить сайт-заглушку" "блог, кофейня, IT-студия…"
-    item 3 "Удалить selfsteal"
+    item 3 "Проверить снаружи" "открывается ли https://домен, как в браузере"
+    item 4 "Посмотреть сайт" "отдельный порт, открыт только для твоего IP"
+    item 5 "Удалить selfsteal"
     hr; item 0 "Назад"
     ask; read -r c; echo
     case "$c" in
       1) run_action "Selfsteal: установка" selfsteal_install; pause ;;
       2) run_action "Selfsteal: сайт-заглушка" selfsteal_site_change; pause ;;
-      3) run_action "Selfsteal: удаление" selfsteal_remove; pause ;;
+      3) run_action "Selfsteal: проверка снаружи" ss_check_outside; pause ;;
+      4) run_action "Selfsteal: просмотр сайта" ss_preview; pause ;;
+      5) run_action "Selfsteal: удаление" selfsteal_remove; pause ;;
       0|q|"") return ;;
     esac
   done
@@ -675,7 +682,6 @@ node_web_up() { # цель (local | имя|user@host|порт), домен но�
   SS_T="$1" SS_WEB="$NODE_WEB" SS_DOM="$2" SS_RANDOM=1 selfsteal_install
 }
 
-ss_info_script() { echo "[ -d $SS_DIR ] || { echo RP:NOSS; exit 0; }; d=\$(cat $SS_DIR/domain 2>/dev/null || grep -m1 -oE '^https://[^ ]+' $SS_DIR/Caddyfile 2>/dev/null | sed 's|https://||'); w=\$(cat $SS_DIR/web 2>/dev/null || echo caddy); echo \"RP:SS \$w \$d\""; }
 
 node_reweb_ask() { # цель → NODE_REWEB: keep | caddy | nginx | none; NODE_REWEB_DOM — домен сайта
   local out cw="" cd="" c
