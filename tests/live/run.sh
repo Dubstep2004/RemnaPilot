@@ -473,6 +473,45 @@ out=$(printf '1\n' | fn 'apply_ui; ipv6_set on; echo "rc=$?"'); has "включ�
 check "IPv6 снова включён" '[[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" == 0 && ! -f /etc/sysctl.d/99-remnapilot-ipv6.conf ]]'
 check "панель работает" panel_up
 
+sec "v2.18: диагностика, страны, бэкап и восстановление ноды, Reality под сайт"
+out=$(printf '1\n' | fn 'apply_ui; node_diag; echo "rc=$?"'); noerr "диагностика ноды" "$out"
+printf '%s\n' "$out" | grep -E '●|○|✔|✖|⚠|Итог' | head -20 | sed 's/^/      │ /'
+has "нода работает" "работает" "$out"; has "Xray и порты" "Xray слушает" "$out"; has "время и диск" "диск занят на" "$out"
+has "что видит панель" "панель: «" "$out"; has "итог" "Итог:" "$out"
+out=$(printf 'y\n\n' | fn 'apply_ui; node_flags; echo "rc=$?"'); noerr "страны нод" "$out"
+printf '%s\n' "$out" | grep -E '●|○|✔|⚠' | head -6 | sed 's/^/      │ /'
+cc=$(fn 'api GET /api/nodes >/dev/null; echo "$API_OUT"' | python3 -c 'import json,sys; print(" ".join(n.get("countryCode") or "" for n in json.load(sys.stdin)["response"]))')
+check "у нод есть страна, а не XX ($cc)" '[[ -n "$cc" && "$cc" != *XX* ]] || grep -q "не определил" <<< "$out"'
+out=$(printf '1\n443\n' | fn 'apply_ui; ru_check; echo "rc=$?"'); noerr "доступность из РФ" "$out"
+printf '%s\n' "$out" | grep -E '●|○|✔|✖|⚠' | head -12 | sed 's/^/      │ /'
+check "проверка из РФ дала вывод" 'grep -qE "Из России|ни из России|частично|check-host.net" <<< "$out"'
+rm -rf /root/remnapilot-backups/nodes
+out=$(printf '1\n' | fn 'apply_ui; node_backup_run; echo "rc=$?"'); noerr "бэкап ноды" "$out"
+f=$(ls -1t /root/remnapilot-backups/nodes/*.tgz 2>/dev/null | head -1)
+check "бэкап сохранён ($(basename "${f:-нет}"))" '[[ -s "$f" ]]'
+check "…внутри compose и .env ноды" 'tar -tzf "$f" | grep -q "opt/remnanode/docker-compose.yml"'
+check "…и метаданные" 'tar -tzf "$f" | grep -q "tmp/rp-nb/meta"'
+check "…файл только для root" '[[ "$(stat -c %a "$f")" == 600 ]]'
+docker rm -f remnanode >/dev/null 2>&1
+out=$(printf '1\n\n' | fn 'apply_ui; node_restore_run; echo "rc=$?"'); noerr "восстановление ноды" "$out"
+printf '%s\n' "$out" | grep -E '✔|✖|⚠|rc=' | sed 's/^/      │ /'
+has "нода запущена из бэкапа" "Нода запущена" "$out"
+check "контейнер ноды снова работает" '[[ "$(docker inspect -f "{{.State.Status}}" remnanode 2>/dev/null)" == running ]]'
+for i in $(seq 1 20); do st=$(fn 'api GET /api/nodes >/dev/null; echo "$API_OUT"' | python3 -c 'import json,sys; print(" ".join(n["name"]+":"+str(n["isConnected"]) for n in json.load(sys.stdin)["response"]))'); grep -q "local:True" <<< "$st" && break; sleep 3; done
+check "панель снова видит ноду после восстановления" 'grep -q "local:True" <<< "$st"'
+out=$(fn 'apply_ui; api_ready >/dev/null; ra_profile ss9.rp-live.test 9443 443 && echo "PU=$RA_PUUID IU=$RA_INB"; nu=$(api GET /api/nodes >/dev/null; jget "j[\"response\"][0][\"uuid\"]" <<< "$API_OUT"); ra_host ss9.rp-live.test 443 "$nu" "RP live Reality"'); noerr "Reality под сайт-заглушку" "$out"
+printf '%s\n' "$out" | grep -E '✔|✖|⚠' | sed 's/^/      │ /'
+pu=$(grep -oP 'PU=\K\S+' <<< "$out")
+pj=$(fn "api GET /api/config-profiles/$pu >/dev/null; echo \"\$API_OUT\"")
+check "профиль: Reality на 443, target 127.0.0.1:9443, SNI домена" 'python3 -c "import json,sys; i=json.load(sys.stdin)[\"response\"][\"config\"][\"inbounds\"][0]; r=i[\"streamSettings\"][\"realitySettings\"]; assert i[\"port\"]==443 and r[\"target\"]==\"127.0.0.1:9443\" and r[\"serverNames\"]==[\"ss9.rp-live.test\"]" <<< "$pj"'
+has "inbound добавлен в сквады" "Inbound добавлен в сквады" "$out"
+has "хост для клиентов создан" "Хост для клиентов: ss9.rp-live.test:443" "$out"
+hj=$(fn 'api GET /api/hosts >/dev/null; echo "$API_OUT"')
+check "…в панели: адрес и SNI — домен ноды" 'python3 -c "import json,sys; h=[x for x in json.load(sys.stdin)[\"response\"] if x[\"address\"]==\"ss9.rp-live.test\"]; assert h and h[0][\"sni\"]==\"ss9.rp-live.test\" and h[0][\"port\"]==443" <<< "$hj"'
+# убрать за собой: хост и профиль
+for h in $(python3 -c 'import json,sys; print(" ".join(x["uuid"] for x in json.load(sys.stdin)["response"] if x["address"]=="ss9.rp-live.test"))' <<< "$hj"); do fn "api DELETE /api/hosts/$h >/dev/null"; done
+fn "api DELETE /api/config-profiles/$pu >/dev/null"
+
 sec "v2.8: меню на английском — новые экраны"
 echo flat > /etc/rw/menu_mode
 for n in 2 4 5 6 7 23 24 25 32 33 34 35 36 37 40; do

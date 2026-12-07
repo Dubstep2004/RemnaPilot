@@ -45,8 +45,9 @@ panel_node_local() {
 
   step "Добавляю ноду в панель"
   name="$(hostname -s | cut -c1-24)"; (( ${#name} >= 3 )) || name="local-node"; name="$name-local"; name="${name:0:30}"
-  body=$(N="$name" A="$gw" P="$port" U="$puuid" I="$inb" python3 -c 'import json,os
-print(json.dumps({"name":os.environ["N"],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":"XX",
+  local cc; cc=$(ip_country "$(curl -4 -s --max-time 5 https://ifconfig.me)")
+  body=$(N="$name" A="$gw" P="$port" CC="${cc:-XX}" U="$puuid" I="$inb" python3 -c 'import json,os
+print(json.dumps({"name":os.environ["N"],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":os.environ["CC"],
  "configProfile":{"activeConfigProfileUuid":os.environ["U"],"activeInbounds":[x for x in os.environ["I"].split(",") if x]}}))')
   api POST /api/nodes "$body" || { fail "Нода не добавилась в панель"; cause "$(api_msg)"; todo "добавь вручную: панель → Ноды → + , адрес $gw, порт $port"; steps_done; return 1; }
   uuid=$(jget 'j["response"]["uuid"]' <<< "$API_OUT")
@@ -538,12 +539,14 @@ selfsteal_install() {
   fi
 
   step "Настройки Reality"
-  if [[ -f "$RW_DIR/.env" ]] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
+  if [[ -n "${SS_NOREALITY:-}" ]]; then info "Reality настрою дальше: новый профиль под этот сайт"
+  elif [[ -f "$RW_DIR/.env" ]] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
     reality_apply "$dom" "127.0.0.1:$port" || { echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"; reality_snippet "$dom" "$port"; }
   else
     echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"; reality_snippet "$dom" "$port"
   fi
   steps_done "Selfsteal"
+  [[ -n "${SS_NOCHECK:-}" ]] && return 0
   echo; ss_check_outside "$t" || echo "  Проверить ещё раз, когда поправишь: Ноды → Selfsteal для Reality → Проверить снаружи"
   echo "  Посмотреть сайт в браузере: Ноды → Selfsteal для Reality → Посмотреть сайт (порт только для тебя)"
   return 0
@@ -738,8 +741,8 @@ pn_pick_profile() { # → PN_PUUID PN_PNAME PN_INB PN_PORTS; 0 — выбран
 
 pn_register() { # имя, адрес, порт → нода в панели, ждём подключения; PN_UUID
   local body i st
-  body=$(N="$1" A="$2" P="$3" U="$PN_PUUID" I="$PN_INB" python3 -c 'import json,os
-print(json.dumps({"name":os.environ["N"][:30],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":"XX",
+  body=$(N="$1" A="$2" P="$3" CC="${NODE_CC:-XX}" U="$PN_PUUID" I="$PN_INB" python3 -c 'import json,os
+print(json.dumps({"name":os.environ["N"][:30],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":os.environ.get("CC") or "XX",
  "configProfile":{"activeConfigProfileUuid":os.environ["U"],"activeInbounds":[x for x in os.environ["I"].split(",") if x]}}))')
   api POST /api/nodes "$body" || { fail "Нода не добавилась в панель"; cause "$(api_msg)"; todo "добавь вручную: панель → Ноды → + , адрес $2, порт $3"; return 1; }
   PN_UUID=$(jget 'j["response"]["uuid"]' <<< "$API_OUT")
@@ -769,8 +772,20 @@ node_add_remote() {
   ask "Домен ноды${defd:+ [$defd]} (Enter — ${defd:+этот, }без домена — по IP)"; read -r dom; dom=$(clean_domain "${dom:-$defd}")
   [[ -z "$dom" ]] || valid_domain "$dom" || { fail "«$dom» — не похоже на домен"; return 1; }
   name="${dom:-$hh}"; ask "Имя ноды в панели [$name]"; read -r a; name="${a:-$name}"
-  pn_pick_profile || return $?
+  ask_country "$(ip_of "$hh")"
   node_web_ask || return $?
+  local auto=""
+  if [[ -n "$NODE_WEB" ]]; then
+    section "ПРОФИЛЬ ДЛЯ НОДЫ"
+    item 1 "Новый Reality под сайт-заглушку" "порт 443, ключи, сквады и хост — сам (рекомендуется)"
+    item 2 "Выбрать существующий профиль"
+    ask "Профиль [1]"; read -r a
+    case "${a:-1}" in 1) auto=1 ;; 2) ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+    if [[ -n "$auto" && -z "$dom" ]]; then
+      pi_ask_domain "Домен ноды для сайта-заглушки (A-запись на ${hh})" dom || { echo "  Отменено."; return $RP_CANCEL; }
+    fi
+  fi
+  [[ -n "$auto" ]] || pn_pick_profile || return $?
   node_warp_ask
   pip=$(curl -4 -s --max-time 5 https://ifconfig.me)
 
@@ -785,13 +800,33 @@ node_add_remote() {
   rm -f "$log"; green "✔ Нода установлена, порт $nport открыт только для панели (${pip:-?})"
   node_list_add "${name// /_}" "$host" "$sport" >/dev/null 2>&1
 
+  local nt="${name// /_}|$host|$sport"
+  if [[ -n "$auto" ]]; then
+    [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
+    if SS_NOREALITY=1 SS_NOCHECK=1 node_web_up "$nt" "$dom" && ra_profile "$dom" 9443 443; then
+      PN_PUUID="$RA_PUUID" PN_INB="$RA_INB" PN_PNAME="$RA_NAME"
+    else
+      yel "⚠ Сайт-заглушка или профиль не получились — выбери профиль для ноды сам"; auto=""; NODE_WEB=""
+      pn_pick_profile || { steps_done; return 1; }
+    fi
+  fi
   step "Добавляю ноду в панель"
   addr="${dom:-$(ip_of "$hh")}"; addr="${addr:-$hh}"
-  [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
+  [[ -n "$dom" && -z "$auto" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
   pn_register "$name" "$addr" "$nport" || { steps_done; return 1; }
   steps_done "Нода в панели"
-  node_web_up "${name// /_}|$host|$sport" "$dom"
-  node_warp_up "${name// /_}|$host|$sport"
+  if [[ -n "$auto" ]]; then
+    ra_host "$dom" 443 "$PN_UUID" "$name Reality"
+    open_port_on "$nt" 443/tcp
+  else
+    node_web_up "$nt" "$dom"
+  fi
+  node_warp_up "$nt"
+  if [[ -n "$auto" ]]; then
+    echo; local k; for k in 1 2 3; do ss_check_outside "$nt" >/dev/null 2>&1 && break; sleep 5; done
+    ss_check_outside "$nt"
+  fi
+  return 0
 }
 
 panel_node_install() { # «Панель + нода на одном сервере»: нет панели — сначала ставим её

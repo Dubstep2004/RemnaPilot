@@ -54,7 +54,7 @@ set -o pipefail
 export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # cron даёт урезанный PATH
 RP_NAME="RemnaPilot"
 RP_CANCEL=10        # код «отменено пользователем»: не успех и не ошибка (журнал пишет «отменено»)
-RP_VERSION="2.17"
+RP_VERSION="2.18"
 CERT_METHOD="${CERT_METHOD:-}"
 STOPPED_CT=(); STOPPED_SVC=(); FW_OPENED=()
 
@@ -4395,8 +4395,9 @@ panel_node_local() {
 
   step "Добавляю ноду в панель"
   name="$(hostname -s | cut -c1-24)"; (( ${#name} >= 3 )) || name="local-node"; name="$name-local"; name="${name:0:30}"
-  body=$(N="$name" A="$gw" P="$port" U="$puuid" I="$inb" python3 -c 'import json,os
-print(json.dumps({"name":os.environ["N"],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":"XX",
+  local cc; cc=$(ip_country "$(curl -4 -s --max-time 5 https://ifconfig.me)")
+  body=$(N="$name" A="$gw" P="$port" CC="${cc:-XX}" U="$puuid" I="$inb" python3 -c 'import json,os
+print(json.dumps({"name":os.environ["N"],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":os.environ["CC"],
  "configProfile":{"activeConfigProfileUuid":os.environ["U"],"activeInbounds":[x for x in os.environ["I"].split(",") if x]}}))')
   api POST /api/nodes "$body" || { fail "Нода не добавилась в панель"; cause "$(api_msg)"; todo "добавь вручную: панель → Ноды → + , адрес $gw, порт $port"; steps_done; return 1; }
   uuid=$(jget 'j["response"]["uuid"]' <<< "$API_OUT")
@@ -4888,12 +4889,14 @@ selfsteal_install() {
   fi
 
   step "Настройки Reality"
-  if [[ -f "$RW_DIR/.env" ]] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
+  if [[ -n "${SS_NOREALITY:-}" ]]; then info "Reality настрою дальше: новый профиль под этот сайт"
+  elif [[ -f "$RW_DIR/.env" ]] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx remnawave; then
     reality_apply "$dom" "127.0.0.1:$port" || { echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"; reality_snippet "$dom" "$port"; }
   else
     echo; bold "  Пропиши в inbound Reality (панель → Конфиг-профили):"; reality_snippet "$dom" "$port"
   fi
   steps_done "Selfsteal"
+  [[ -n "${SS_NOCHECK:-}" ]] && return 0
   echo; ss_check_outside "$t" || echo "  Проверить ещё раз, когда поправишь: Ноды → Selfsteal для Reality → Проверить снаружи"
   echo "  Посмотреть сайт в браузере: Ноды → Selfsteal для Reality → Посмотреть сайт (порт только для тебя)"
   return 0
@@ -5088,8 +5091,8 @@ pn_pick_profile() { # → PN_PUUID PN_PNAME PN_INB PN_PORTS; 0 — выбран
 
 pn_register() { # имя, адрес, порт → нода в панели, ждём подключения; PN_UUID
   local body i st
-  body=$(N="$1" A="$2" P="$3" U="$PN_PUUID" I="$PN_INB" python3 -c 'import json,os
-print(json.dumps({"name":os.environ["N"][:30],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":"XX",
+  body=$(N="$1" A="$2" P="$3" CC="${NODE_CC:-XX}" U="$PN_PUUID" I="$PN_INB" python3 -c 'import json,os
+print(json.dumps({"name":os.environ["N"][:30],"address":os.environ["A"],"port":int(os.environ["P"]),"countryCode":os.environ.get("CC") or "XX",
  "configProfile":{"activeConfigProfileUuid":os.environ["U"],"activeInbounds":[x for x in os.environ["I"].split(",") if x]}}))')
   api POST /api/nodes "$body" || { fail "Нода не добавилась в панель"; cause "$(api_msg)"; todo "добавь вручную: панель → Ноды → + , адрес $2, порт $3"; return 1; }
   PN_UUID=$(jget 'j["response"]["uuid"]' <<< "$API_OUT")
@@ -5119,8 +5122,20 @@ node_add_remote() {
   ask "Домен ноды${defd:+ [$defd]} (Enter — ${defd:+этот, }без домена — по IP)"; read -r dom; dom=$(clean_domain "${dom:-$defd}")
   [[ -z "$dom" ]] || valid_domain "$dom" || { fail "«$dom» — не похоже на домен"; return 1; }
   name="${dom:-$hh}"; ask "Имя ноды в панели [$name]"; read -r a; name="${a:-$name}"
-  pn_pick_profile || return $?
+  ask_country "$(ip_of "$hh")"
   node_web_ask || return $?
+  local auto=""
+  if [[ -n "$NODE_WEB" ]]; then
+    section "ПРОФИЛЬ ДЛЯ НОДЫ"
+    item 1 "Новый Reality под сайт-заглушку" "порт 443, ключи, сквады и хост — сам (рекомендуется)"
+    item 2 "Выбрать существующий профиль"
+    ask "Профиль [1]"; read -r a
+    case "${a:-1}" in 1) auto=1 ;; 2) ;; *) echo "  Отменено."; return $RP_CANCEL ;; esac
+    if [[ -n "$auto" && -z "$dom" ]]; then
+      pi_ask_domain "Домен ноды для сайта-заглушки (A-запись на ${hh})" dom || { echo "  Отменено."; return $RP_CANCEL; }
+    fi
+  fi
+  [[ -n "$auto" ]] || pn_pick_profile || return $?
   node_warp_ask
   pip=$(curl -4 -s --max-time 5 https://ifconfig.me)
 
@@ -5135,13 +5150,33 @@ node_add_remote() {
   rm -f "$log"; green "✔ Нода установлена, порт $nport открыт только для панели (${pip:-?})"
   node_list_add "${name// /_}" "$host" "$sport" >/dev/null 2>&1
 
+  local nt="${name// /_}|$host|$sport"
+  if [[ -n "$auto" ]]; then
+    [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
+    if SS_NOREALITY=1 SS_NOCHECK=1 node_web_up "$nt" "$dom" && ra_profile "$dom" 9443 443; then
+      PN_PUUID="$RA_PUUID" PN_INB="$RA_INB" PN_PNAME="$RA_NAME"
+    else
+      yel "⚠ Сайт-заглушка или профиль не получились — выбери профиль для ноды сам"; auto=""; NODE_WEB=""
+      pn_pick_profile || { steps_done; return 1; }
+    fi
+  fi
   step "Добавляю ноду в панель"
   addr="${dom:-$(ip_of "$hh")}"; addr="${addr:-$hh}"
-  [[ -n "$dom" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
+  [[ -n "$dom" && -z "$auto" ]] && node_domain_check "$dom" "$(ip_of "$hh")"
   pn_register "$name" "$addr" "$nport" || { steps_done; return 1; }
   steps_done "Нода в панели"
-  node_web_up "${name// /_}|$host|$sport" "$dom"
-  node_warp_up "${name// /_}|$host|$sport"
+  if [[ -n "$auto" ]]; then
+    ra_host "$dom" 443 "$PN_UUID" "$name Reality"
+    open_port_on "$nt" 443/tcp
+  else
+    node_web_up "$nt" "$dom"
+  fi
+  node_warp_up "$nt"
+  if [[ -n "$auto" ]]; then
+    echo; local k; for k in 1 2 3; do ss_check_outside "$nt" >/dev/null 2>&1 && break; sleep 5; done
+    ss_check_outside "$nt"
+  fi
+  return 0
 }
 
 panel_node_install() { # «Панель + нода на одном сервере»: нет панели — сначала ставим её
@@ -5427,7 +5462,7 @@ import json,sys,os
 kind=sys.argv[1]; E=os.environ
 sniff={"enabled":True,"destOverride":["http","tls","quic"]}
 def reality(net,extra):
-    s={"network":net,"security":"reality","realitySettings":{"show":False,"xver":0,"target":E["SNI"]+":443",
+    s={"network":net,"security":"reality","realitySettings":{"show":False,"xver":0,"target":E.get("TARGET") or E["SNI"]+":443",
        "serverNames":[E["SNI"]],"privateKey":E["PK"],"shortIds":["",E["SID"]]}}
     s.update(extra); return s
 certs=[{"certificateFile":E["SSL"]+"/cert.pem","keyFile":E["SSL"]+"/cert.key"}]
@@ -6080,6 +6115,483 @@ ss_preview() {
     *RP:RELOADFAIL*) fail "Веб-сервер не принял настройку — вернул как было"; log_tail "$out" 4; return 1 ;;
     *) fail "Не получилось открыть просмотр"; why_first "$out" ssh iptables; return 1 ;;
   esac
+}
+
+# ---------- ноды: страна, Reality под сайт-заглушку, диагностика, блокировки из РФ, бэкап и перенос ----------
+
+# ---------- страна и флаг по IP ----------
+ip_country() { # IP → код страны (DE) или пусто
+  local c
+  c=$(curl -s --max-time 5 "https://ipinfo.io/$1/country" 2>/dev/null | tr -d '[:space:]')
+  [[ "$c" =~ ^[A-Z]{2}$ ]] || c=$(curl -s --max-time 5 "http://ip-api.com/line/$1?fields=countryCode" 2>/dev/null | tr -d '[:space:]')
+  [[ "$c" =~ ^[A-Z]{2}$ ]] && echo "$c"
+}
+
+flag_of() { # DE → 🇩🇪
+  [[ "$1" =~ ^[A-Za-z]{2}$ ]] || return 0
+  python3 -c 'import sys; print("".join(chr(0x1F1E6 + ord(x) - 65) for x in sys.argv[1].upper()))' "$1"
+}
+
+ask_country() { # IP → NODE_CC (код страны, по умолчанию — по IP)
+  local def c fl=""; def=$(ip_country "$1"); [[ -n "$def" ]] && fl=" [$def $(flag_of "$def")]"
+  ask "Страна ноды$fl (код из 2 букв)"; read -r c; c="${c:-$def}"; c="${c^^}"
+  [[ "$c" =~ ^[A-Z]{2}$ ]] || c="XX"
+  NODE_CC="$c"
+}
+
+node_flags() { # проставить страну всем нодам без неё (XX) — по IP адреса ноды
+  need_panel || return 1; api_ready || return $?
+  api GET /api/nodes || { fail "Не получил список нод"; cause "$(api_msg)"; return 1; }
+  local lines u nm addr cc ip new="" n=0 a all
+  lines=$(jget '"\n".join(n["uuid"]+"\t"+n["name"]+"\t"+n["address"]+"\t"+(n.get("countryCode") or "XX") for n in j["response"])' <<< "$API_OUT")
+  [[ -n "$lines" ]] || { yel "В панели нет нод."; return 0; }
+  ask "Определить заново страну всех нод, а не только без флага? [y/N]"; read -r all
+  section "СТРАНЫ НОД"
+  while IFS=$'\t' read -r u nm addr cc; do
+    [[ "$cc" == XX || "$all" =~ ^[YyДд]$ ]] || { box_line "$(dot ok) $(padr "$nm" 18)$cc $(flag_of "$cc")"; continue; }
+    ip=$(ip_of "$addr"); local det=""; [[ -n "$ip" ]] && det=$(ip_country "$ip")
+    if [[ -n "$det" && "$det" != "$cc" ]]; then box_line "$(dot warn) $(padr "$nm" 18)$cc → $det $(flag_of "$det")"; new+="$u"$'\t'"$nm"$'\t'"$det"$'\n'; n=$((n+1))
+    elif [[ -z "$det" ]]; then local pn; pn=$(padr "$nm" 18); box_line "$(dot warn) ${pn}не определил ($addr)"
+    else box_line "$(dot ok) $(padr "$nm" 18)$cc $(flag_of "$cc")"; fi
+  done <<< "$lines"
+  (( n )) || { echo; green "✔ Менять нечего"; return 0; }
+  ask "Записать страны в панель ($n)? [Y/n]"; read -r a; [[ "$a" =~ ^[NnНн]$ ]] && { echo "  Отменено."; return $RP_CANCEL; }
+  while IFS=$'\t' read -r u nm cc; do
+    [[ -n "$u" ]] || continue
+    api PATCH /api/nodes "{\"uuid\":\"$u\",\"countryCode\":\"$cc\"}" && green "✔ $nm: $cc $(flag_of "$cc")" || yel "⚠ $nm: $(api_msg)"
+  done <<< "$new"
+}
+
+# ---------- Reality под сайт-заглушку: профиль, сквады, хост — без ручной настройки ----------
+ra_profile() { # домен, порт сайта, порт Reality → RA_PUUID RA_INB RA_NAME (профиль с одним inbound Reality)
+  local dom="$1" sp="$2" pr="$3" body taken tags i
+  XT_PK=""; xt_keys || { fail "Не получилось создать ключ Reality"; return 1; }
+  api GET /api/config-profiles || { fail "Не получил профили"; cause "$(api_msg)"; return 1; }
+  taken=$(jget '" ".join(p["name"] for p in j["response"]["configProfiles"])' <<< "$API_OUT")
+  tags=$(jget '" ".join(i["tag"] for p in j["response"]["configProfiles"] for i in p.get("inbounds",[]))' <<< "$API_OUT")
+  RA_NAME="RP-Reality-${dom%%.*}"
+  [[ " $taken " == *" $RA_NAME "* ]] && for i in $(seq 2 99); do [[ " $taken " == *" $RA_NAME-$i "* ]] || { RA_NAME="$RA_NAME-$i"; break; }; done
+  body=$(TAKEN="$tags" NAME="$RA_NAME" SNI="$dom" TARGET="127.0.0.1:$sp" PK="$XT_PK" SID="$(openssl rand -hex 8)" XPATH="/x" SSL="$NODE_SSL" \
+         P_REALITY="$pr" P_XHTTP=8443 P_TROJAN=443 P_HY2=443 python3 -c "$XT_PY" reality) || { fail "Не собрал профиль"; return 1; }
+  api POST /api/config-profiles "$body" || { fail "Панель не приняла профиль"; cause "$(api_msg)"; return 1; }
+  RA_PUUID=$(jget 'j["response"]["uuid"]' <<< "$API_OUT")
+  RA_INB=$(jget 'j["response"]["inbounds"][0]["uuid"]' <<< "$API_OUT")
+  green "✔ Профиль «$RA_NAME»: VLESS Reality :$pr → сайт 127.0.0.1:$sp, SNI $dom"
+  # inbound — во все сквады, иначе пользователи его не увидят
+  if api GET /api/internal-squads; then
+    local sq s add; sq=$(jget '"\n".join(s["uuid"] for s in j["response"]["internalSquads"])' <<< "$API_OUT"); local sj="$API_OUT"
+    for s in $sq; do
+      add=$(S="$s" N="$RA_INB" python3 -c 'import json,sys,os
+j=json.load(sys.stdin)["response"]["internalSquads"]; q=next(x for x in j if x["uuid"]==os.environ["S"])
+old=[i["uuid"] for i in q.get("inbounds",[])]; print(json.dumps({"uuid":q["uuid"],"inbounds":old+[os.environ["N"]]}))' <<< "$sj")
+      api PATCH /api/internal-squads "$add" >/dev/null || yel "⚠ Сквад не обновился: $(api_msg)"
+    done
+    local nsq; nsq=$(wc -w <<< "$sq"); [[ -n "$sq" ]] && green "✔ Inbound добавлен в сквады ($nsq)"
+  fi
+}
+
+ra_host() { # домен, порт Reality, uuid ноды, имя — хост для клиентов
+  local body; body=$(PU="$RA_PUUID" IU="$RA_INB" R="$4" A="$1" P="$2" N="$3" python3 -c 'import json,os
+print(json.dumps({"inbound":{"configProfileUuid":os.environ["PU"],"configProfileInboundUuid":os.environ["IU"]},"remark":os.environ["R"][:40],
+ "address":os.environ["A"],"port":int(os.environ["P"]),"sni":os.environ["A"],"nodes":[os.environ["N"]]}))')
+  api POST /api/hosts "$body" && green "✔ Хост для клиентов: $1:$2 (SNI $1)" || yel "⚠ Хост не создан: $(api_msg)"
+}
+
+open_port_on() { # цель, «443/tcp»
+  local out; out=$(run_on "$1" "if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then ufw allow $2 >/dev/null && echo RP:OPEN; else echo RP:NOFW; fi" 2>&1 </dev/null)
+  [[ "$out" == *RP:OPEN* ]] && green "✔ Порт $2 открыт в firewall ноды"
+  return 0
+}
+
+# ---------- диагностика ноды ----------
+diag_script() {
+  cat <<'EOF'
+p() { echo "RP:D $1|$2|$3"; }
+if ! command -v docker >/dev/null 2>&1; then p docker bad "Docker не установлен"; exit 0; fi
+d=""; for x in /opt/remnanode /opt/remnawave-node /opt/remnawave; do
+  for f in docker-compose.yml compose.yml; do [ -f "$x/$f" ] && grep -q 'remnawave/node' "$x/$f" && { d=$x; break 2; }; done
+done
+st=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' remnanode 2>/dev/null)
+if [ -z "$st" ]; then p node bad "контейнера remnanode нет${d:+ (каталог $d)}"
+else set -- $st; [ "$1" = running ] && { [ "${2:-0}" -gt 3 ] && p node warn "работает, перезапусков: $2" || p node ok "работает"; } || p node bad "контейнер: $1"; fi
+np=""; [ -n "$d" ] && np=$(grep -hoE '^(NODE_PORT|APP_PORT)=[0-9]+' "$d/.env" "$d"/docker-compose.yml 2>/dev/null | head -1 | cut -d= -f2)
+[ -n "$np" ] && { ss -ltnH "sport = :$np" | grep -q . && p nodeport ok "порт ноды $np слушается" || p nodeport bad "порт ноды $np не слушается"; }
+xp=$(ss -ltnpH 2>/dev/null | grep -E '"(xray|rw-core)"' | awk '{print $4}' | sed 's/.*://' | sort -un | tr '\n' ' ')
+xu=$(ss -lunpH 2>/dev/null | grep -E '"(xray|rw-core)"' | awk '{print $4}' | sed 's/.*://' | sort -un | tr '\n' ' ')
+[ -n "$xp$xu" ] && p xray ok "Xray слушает: ${xp:+TCP $xp}${xu:+UDP $xu}" || p xray bad "Xray не слушает ни одного порта"
+case " $xp " in *" 443 "*) p x443 ok "443/tcp — Xray" ;; *) o=$(ss -ltnpH 'sport = :443' | grep -o '"[^"]*"' | head -1); [ -n "$o" ] && p x443 warn "443/tcp занят: $o" || p x443 warn "на 443/tcp никого" ;; esac
+if [ -d /opt/selfsteal ]; then
+  sd=$(cat /opt/selfsteal/domain 2>/dev/null); sw=$(cat /opt/selfsteal/web 2>/dev/null || echo caddy)
+  sp=$(grep -m1 -oE 'https_port [0-9]+' /opt/selfsteal/Caddyfile 2>/dev/null | grep -oE '[0-9]+'); [ -n "$sp" ] || sp=$(grep -m1 -oE 'listen 127\.0\.0\.1:[0-9]+' /opt/selfsteal/nginx.conf 2>/dev/null | grep -oE '[0-9]+$')
+  case "$sw" in panel-*) sp=8443 ;; esac
+  end=$(echo | timeout 6 openssl s_client -connect "127.0.0.1:${sp:-9443}" -servername "$sd" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
+  iss=$(echo | timeout 6 openssl s_client -connect "127.0.0.1:${sp:-9443}" -servername "$sd" 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null)
+  if [ -n "$end" ]; then
+    left=$(( ( $(date -d "$end" +%s) - $(date +%s) ) / 86400 ))
+    case "$iss" in *"Let's Encrypt"*|*"ZeroSSL"*|*"R1"*|*"E5"*|*"E6"*|*"R10"*|*"R11"*) real=1 ;; *) real=0 ;; esac
+    if [ "$real" = 0 ]; then p cert warn "сертификат сайта временный (самоподписанный)"
+    elif [ "$left" -lt 7 ]; then p cert bad "сертификат сайта истекает через $left дн."
+    else p cert ok "сертификат сайта ещё $left дн."; fi
+  else p cert bad "сайт-заглушка не отвечает на 127.0.0.1:${sp:-9443}"; fi
+  p ss ok "selfsteal: $sd · $sw · 127.0.0.1:${sp:-9443}"
+fi
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+  al=$(ufw status | awk '/ALLOW/ && $1 ~ /^[0-9]/ {print $1}' | sort -u | tr '\n' ' ')
+  case " $al " in *" 443/tcp "*|*" 443 "*) p fw ok "ufw: открыты $al" ;; *) p fw warn "ufw включён, 443/tcp не открыт (открыты: ${al:-ничего})" ;; esac
+else p fw ok "firewall выключен — порты открыты"; fi
+ntp=$(timedatectl show -p NTPSynchronized --value 2>/dev/null)
+[ "$ntp" = yes ] && p time ok "время синхронизировано" || p time warn "время не синхронизировано (Reality чувствителен к часам)"
+du=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')
+[ "${du:-0}" -ge 90 ] && p disk bad "диск занят на $du%" || { [ "${du:-0}" -ge 80 ] && p disk warn "диск занят на $du%" || p disk ok "диск занят на $du%"; }
+ma=$(free -m | awk '/^Mem:/{print $7}')
+[ "${ma:-0}" -lt 100 ] && p mem warn "свободно памяти: ${ma} МБ" || p mem ok "свободно памяти: ${ma} МБ"
+if command -v warp-cli >/dev/null 2>&1; then warp-cli --accept-tos status 2>/dev/null | grep -qi connected && p warp ok "WARP подключён" || p warp warn "WARP установлен, но не подключён"; fi
+EOF
+}
+
+diag_hint() { # ключ → что сделать
+  case "$1" in
+    docker)   echo "поставь ноду: Установка → Нода на этом сервере" ;;
+    node)     echo "логи: docker logs --tail 50 remnanode · переустановить: Установка → Переустановить ноду" ;;
+    nodeport) echo "панель не достучится до ноды — перезапусти: cd /opt/remnanode && docker compose up -d" ;;
+    xray)     echo "Xray стартует, когда панель пришлёт конфиг: нода должна быть онлайн и с профилем" ;;
+    x443)     echo "нет inbound на 443: Ноды → Готовые профили Xray → Reality" ;;
+    cert)     echo "сертификат выпускается через порт 80: проверь A-запись и порт 80, затем Selfsteal → Установить" ;;
+    fw)       echo "ufw allow 443/tcp" ;;
+    time)     echo "Сервер → Время (включит синхронизацию)" ;;
+    disk)     echo "Сервер → Очистка" ;;
+    mem)      echo "Сервер → Swap" ;;
+    warp)     echo "Ноды → WARP на ноде" ;;
+    panel)    echo "проверь, что порт ноды открыт для IP панели, и логи ноды" ;;
+  esac
+}
+
+node_diag() {
+  PT_LOCAL=1 pick_targets "КАКУЮ НОДУ ПРОВЕРИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }
+  local t out k s m bad=0 warn=0 host ip addr pl
+  if [[ -f "$RW_DIR/.env" && -s "$API_CONF" ]] && api_ready >/dev/null 2>&1 </dev/null && api GET /api/nodes; then pl="$API_OUT"; fi
+  for t in "${TARGETS[@]}"; do
+    bad=0; warn=0
+    echo; bold "▸ $(target_name "$t")"
+    out=$(run_on "$t" "$(diag_script)" 2>&1 </dev/null)
+    [[ "$out" == *RP:D* ]] || { fail "Не подключился"; why_first "$out" ssh; continue; }
+    box_top
+    while IFS='|' read -r k s m; do
+      k="${k#RP:D }"
+      case "$s" in ok) box_line "$(dot ok) $m" ;; warn) box_line "$(dot warn) $m"; warn=$((warn+1)) ;; *) box_line "$(dot bad) $m"; bad=$((bad+1)) ;; esac
+      [[ "$s" != ok ]] && { local h; h=$(diag_hint "$k"); [[ -n "$h" ]] && box_line "     ${C_MUT}→ $h${C0}"; }
+    done < <(grep '^RP:D ' <<< "$out")
+    # что видит панель
+    if [[ -n "${pl:-}" ]]; then
+      local ips
+      if [[ "$t" == local ]]; then ip=$(curl -4 -s --max-time 5 https://ifconfig.me); ips="$ip $(hostname -I 2>/dev/null) $(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | tr '\n' ' ')"
+      else host=$(cut -d'|' -f2 <<< "$t"); host="${host#*@}"; ip=$(ip_of "$host"); ips="$ip $host"; fi
+      local nrow; nrow=$(IPS="$ips" python3 -c 'import json,sys,os,socket
+ips=set(os.environ["IPS"].split())
+for n in json.load(sys.stdin)["response"]:
+    a=n["address"]
+    try: r=socket.gethostbyname(a)
+    except Exception: r=a
+    if a in ips or r in ips:
+        print("\t".join([n["name"], "1" if n.get("isConnected") else "0", (n.get("lastStatusMessage") or "").replace("\n"," ")[:80], str(n.get("xrayVersion") or ""), str(n.get("usersOnline") or 0)])); break' <<< "$pl" 2>/dev/null)
+      if [[ -n "$nrow" ]]; then
+        local pn pc pmsg pxv pu; IFS=$'\t' read -r pn pc pmsg pxv pu <<< "$nrow"
+        if [[ "$pc" == 1 ]]; then box_line "$(dot ok) панель: «$pn» онлайн${pxv:+ · Xray $pxv} · онлайн: $pu"
+        else box_line "$(dot bad) панель: «$pn» не подключена${pmsg:+ — $pmsg}"; box_line "     ${C_MUT}→ $(diag_hint panel)${C0}"; bad=$((bad+1)); fi
+      else box_line "$(dot warn) в панели нет ноды с адресом ${ip:-?}"; warn=$((warn+1)); fi
+    fi
+    box_bottom
+    if grep -q '^RP:D ss|' <<< "$out"; then ss_check_outside "$t" || bad=$((bad+1)); fi
+    if (( bad )); then yel "  Итог: проблем — $bad, предупреждений — $warn"
+    elif (( warn )); then yel "  Итог: работает, предупреждений — $warn"
+    else green "  Итог: всё в порядке"; fi
+  done
+}
+
+# ---------- доступность из РФ (check-host.net) ----------
+CH_API="https://check-host.net"
+
+ch_tcp() { # «хост:порт» список_узлов → строки «узел<TAB>ok|время или ошибка»
+  local target="$1" nodes="$2" q="" n id res i
+  for n in $nodes; do q+="&node=$n"; done
+  res=$(curl -s --max-time 15 -H 'Accept: application/json' "$CH_API/check-tcp?host=$target$q") || return 1
+  id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["request_id"])' <<< "$res" 2>/dev/null) || return 1
+  for i in $(seq 1 12); do
+    sleep 2
+    res=$(curl -s --max-time 10 -H 'Accept: application/json' "$CH_API/check-result/$id") || continue
+    python3 -c 'import json,sys; j=json.load(sys.stdin); sys.exit(0 if j and all(v is not None for v in j.values()) else 1)' <<< "$res" 2>/dev/null && break
+  done
+  python3 -c 'import json,sys
+for k,v in (json.load(sys.stdin) or {}).items():
+    if v is None: print(k+"\tнет ответа")
+    elif v and isinstance(v,list) and isinstance(v[0],dict) and "time" in v[0]: print(k+"\tok|%d мс" % round(v[0]["time"]*1000))
+    else: print(k+"\t"+(str(v[0].get("error")) if v and isinstance(v[0],dict) else "ошибка"))' <<< "$res"
+}
+
+ru_check() {
+  local t addr dom port hosts ru other nm city code line ok_ru=0 bad_ru=0 ok_o=0 a list=()
+  echo "Проверю, открывается ли нода из России: TCP-подключение к порту с узлов check-host.net"
+  echo "в нескольких городах РФ и для сравнения — из Европы."
+  PT_LOCAL=1 pick_targets "КАКУЮ НОДУ ПРОВЕРИТЬ" || { echo "  Отменено."; return $RP_CANCEL; }
+  (( ${#TARGETS[@]} == 1 )) || { fail "Выбери одну ноду"; return 1; }
+  t="${TARGETS[0]}"
+  addr=$(ss_target_ip "$t"); ss_info "$t" && dom="$SI_DOM"
+  [[ -n "$addr" ]] || { fail "Не узнал IP ноды"; return 1; }
+  ask "Порт [443]"; read -r port; port="${port:-443}"
+  [[ "$port" =~ ^[0-9]+$ ]] || { fail "Некорректный порт: $port"; return 1; }
+  hosts=$(curl -s --max-time 15 -H 'Accept: application/json' "$CH_API/nodes/hosts") || { fail "check-host.net недоступен"; return 1; }
+  ru=$(python3 -c 'import json,sys
+n=json.load(sys.stdin)["nodes"]; print(" ".join(sorted(k for k,v in n.items() if v["location"][0]=="ru")))' <<< "$hosts" 2>/dev/null)
+  other=$(python3 -c 'import json,sys
+n=json.load(sys.stdin)["nodes"]; out=[]
+for c in ("de","nl","fi","fr"):
+    for k,v in sorted(n.items()):
+        if v["location"][0]==c: out.append(k); break
+print(" ".join(out[:3]))' <<< "$hosts" 2>/dev/null)
+  [[ -n "$ru" ]] || { fail "У check-host.net сейчас нет узлов в России"; return 1; }
+  list=("$addr:$port"); [[ -n "$dom" ]] && list+=("$dom:$port")
+  for a in "${list[@]}"; do
+    echo; bold "▸ $a"; echo "  жду результаты (до 30 сек)…"
+    box_top
+    while IFS=$'\t' read -r nm code; do
+      [[ -n "$nm" ]] || continue
+      city=$(N="$nm" python3 -c 'import json,sys,os; v=json.load(sys.stdin)["nodes"][os.environ["N"]]["location"]; print(v[2]+", "+v[1])' <<< "$hosts" 2>/dev/null)
+      if [[ " $ru " == *" $nm "* ]]; then
+        if [[ "$code" == ok* ]]; then box_line "$(dot ok) $(padr "${city:-$nm}" 26)${code#ok|}"; ok_ru=$((ok_ru+1))
+        else box_line "$(dot bad) $(padr "${city:-$nm}" 26)$code"; bad_ru=$((bad_ru+1)); fi
+      else
+        if [[ "$code" == ok* ]]; then box_line "$(dot ok) $(padr "${city:-$nm}" 26)${code#ok|}  ${C_MUT}(для сравнения)${C0}"; ok_o=$((ok_o+1))
+        else box_line "$(dot bad) $(padr "${city:-$nm}" 26)$code  ${C_MUT}(для сравнения)${C0}"; fi
+      fi
+    done < <(ch_tcp "$a" "$ru $other" | sort)
+    box_bottom
+  done
+  echo
+  if (( bad_ru == 0 && ok_ru > 0 )); then green "✔ Из России порт $port открывается ($ok_ru проверок)"
+    echo "  Это проверка TCP: блокировку по протоколу (DPI) она не видит — окончательно проверь клиентом из РФ."
+  elif (( ok_ru == 0 && ok_o > 0 )); then fail "Из России не подключается, из Европы — да"
+    cause "похоже, IP ноды заблокирован в РФ (ТСПУ)"; todo "смени IP у хостера или перенеси ноду: Ноды → Перенос ноды на другой сервер"
+  elif (( ok_ru == 0 )); then fail "Не подключается ни из России, ни из Европы"
+    cause "порт $port закрыт или Xray на нём не слушает"; todo "Ноды → Диагностика ноды"
+  else yel "⚠ Из России — частично: $ok_ru открылось, $bad_ru нет"; echo "  Блокировка у части провайдеров или сеть нестабильна — проверь ещё раз через несколько минут."
+  fi
+}
+
+# ---------- бэкап нод ----------
+NB_DIR="/root/remnapilot-backups/nodes"
+
+node_backup_script() {
+  cat <<'EOF'
+d=""; for x in /opt/remnanode /opt/remnawave-node /opt/remnawave; do
+  for f in docker-compose.yml compose.yml; do [ -f "$x/$f" ] && grep -q 'remnawave/node' "$x/$f" && { d=$x; break 2; }; done
+done
+[ -n "$d" ] || { echo RP:NONODE; exit 3; }
+W=/tmp/rp-nb; rm -rf $W; mkdir -p $W
+items="${d#/} tmp/rp-nb"
+[ -d /opt/selfsteal ] && items="$items opt/selfsteal"
+[ -d /etc/letsencrypt ] && items="$items etc/letsencrypt"
+if docker inspect -f '{{.Config.Image}}' selfsteal 2>/dev/null | grep -q '^caddy'; then docker cp selfsteal:/data $W/caddy-data >/dev/null 2>&1; fi
+{
+  echo "host=$(hostname)"; echo "date=$(date '+%Y-%m-%d %H:%M')"; echo "nodedir=$d"
+  command -v warp-cli >/dev/null 2>&1 && warp-cli --accept-tos status 2>/dev/null | grep -qi connected && echo "warp=1"
+} > $W/meta
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then ufw show added 2>/dev/null | grep -E '^ufw (allow|limit|deny|reject) ' > $W/ufw.rules; fi
+tar -czf /tmp/rp-node-backup.tgz -C / $items 2>/tmp/rp-nb.err || { echo RP:TARFAIL; tail -3 /tmp/rp-nb.err; exit 4; }
+rm -rf $W
+echo "RP:NB_OK $(du -h /tmp/rp-node-backup.tgz | cut -f1)"
+EOF
+}
+
+node_restore_script() { # файл бэкапа (локальный) → скрипт для нового сервера
+  echo 'B=/tmp/rp-node-restore.tgz'
+  echo "base64 -d > \$B <<'RPB64'"
+  base64 -w 76 "$1"
+  echo 'RPB64'
+  cat <<'EOF'
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Устанавливаю Docker..."; curl -fsSL https://get.docker.com | sh >/tmp/rp-docker.log 2>&1 || { echo RP:NODOCKER; tail -5 /tmp/rp-docker.log; exit 3; }
+fi
+tar -xzf $B -C / || { echo RP:TARFAIL; exit 4; }
+W=/tmp/rp-nb; nd=$(grep '^nodedir=' $W/meta | cut -d= -f2)
+cd "${nd:-/nonexistent}" 2>/dev/null || { echo RP:NODE_FAIL; echo "нет каталога ноды в бэкапе"; exit 5; }
+docker compose pull -q >/dev/null 2>&1
+docker compose up -d >/tmp/rp-nr.log 2>&1 && echo RP:NODE_UP || { echo RP:NODE_FAIL; tail -5 /tmp/rp-nr.log; }
+if [ -f /opt/selfsteal/docker-compose.yml ]; then
+  cd /opt/selfsteal && docker compose up -d >/dev/null 2>&1
+  if [ -d $W/caddy-data ]; then docker cp $W/caddy-data/. selfsteal:/data/ >/dev/null 2>&1; docker restart selfsteal >/dev/null 2>&1; fi
+  echo RP:SS_UP
+fi
+if [ -d /etc/letsencrypt/renewal ] && ! command -v certbot >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot >/dev/null 2>&1; else dnf install -y -q certbot >/dev/null 2>&1 || yum install -y -q certbot >/dev/null 2>&1; fi
+fi
+if [ -s $W/ufw.rules ] && command -v ufw >/dev/null 2>&1; then
+  n=0; while read -r l; do case "$l" in "ufw allow "*|"ufw limit "*) sh -c "$l" >/dev/null 2>&1 && n=$((n+1)) ;; esac; done < $W/ufw.rules
+  echo "RP:UFW $n"
+fi
+grep -q '^warp=1' $W/meta && echo RP:WARP
+rm -rf $W $B
+EOF
+}
+
+target_fetch() { # цель, файл там, файл здесь
+  local out; out=$(run_on "$1" "base64 -w0 '$2'; rm -f '$2'" 2>/dev/null </dev/null) || return 1
+  [[ -n "$out" ]] && base64 -d <<< "$out" > "$3" 2>/dev/null && [[ -s "$3" ]]
+}
+
+node_backup_one() { # цель → NB_FILE
+  local t="$1" out nm f
+  nm=$(target_name "$t"); [[ "$t" == local ]] && nm=$(hostname)
+  out=$(run_on "$t" "$(node_backup_script)" 2>&1 </dev/null)
+  case "$out" in
+    *RP:NB_OK*) ;;
+    *RP:NONODE*) fail "$nm: ноды нет"; return 1 ;;
+    *) fail "$nm: бэкап не получился"; why_first "$out" ssh; return 1 ;;
+  esac
+  mkdir -p "$NB_DIR"; chmod 700 "$NB_DIR"
+  f="$NB_DIR/${nm// /_}-$(date +%Y%m%d-%H%M).tgz"
+  target_fetch "$t" /tmp/rp-node-backup.tgz "$f" || { fail "$nm: не скачал бэкап"; return 1; }
+  chmod 600 "$f"; NB_FILE="$f"
+  green "✔ $nm: $(basename "$f") ($(du -h "$f" | cut -f1))"
+}
+
+node_restore_to() { # файл, цель → NR_WARP=1, если на старом был WARP
+  local f="$1" t="$2" out
+  out=$(run_on "$t" "$(node_restore_script "$f")" 2>&1 </dev/null)
+  NR_WARP=""
+  [[ "$out" == *RP:NODE_UP* ]] || { fail "Нода не запустилась на новом сервере"; why_first "$out" ssh docker; return 1; }
+  green "✔ Нода запущена (те же compose, SECRET_KEY и порт)"
+  [[ "$out" == *RP:SS_UP* ]] && green "✔ Selfsteal восстановлен вместе с сайтом и сертификатом"
+  [[ "$out" =~ RP:UFW\ ([0-9]+) ]] && green "✔ Правила firewall: ${BASH_REMATCH[1]}"
+  [[ "$out" == *RP:WARP* ]] && NR_WARP=1
+  return 0
+}
+
+nb_list() { ls -1t "$NB_DIR"/*.tgz 2>/dev/null; }
+
+node_backup_menu() {
+  local c files f i n t host sport
+  while true; do
+    screen "Бэкап нод"; echo
+    echo "  В бэкап входит: docker-compose и .env ноды (SECRET_KEY, порт), selfsteal с сайтом и сертификатом,"
+    echo "  сертификаты Let's Encrypt (Hysteria2), правила firewall и отметка про WARP. Хранится здесь: $NB_DIR"
+    section "БЭКАПЫ"
+    files=$(nb_list); n=0
+    if [[ -n "$files" ]]; then while read -r f; do n=$((n+1)); (( n <= 8 )) && echo "    $(basename "$f")  $(du -h "$f" | cut -f1)"; done <<< "$files"
+    else echo "    бэкапов пока нет"; fi
+    section "ДЕЙСТВИЯ"
+    item 1 "Сделать бэкап" "одной ноды или всех"
+    item 2 "Восстановить на сервер" "на этот или новый сервер по SSH"
+    item 3 "Удалить старые" "оставить по 3 последних на ноду"
+    hr; item 0 "Назад"
+    ask; read -r c; echo
+    case "$c" in
+      1) run_action "Бэкап нод" node_backup_run; pause ;;
+      2) run_action "Восстановление ноды" node_restore_run; pause ;;
+      3) local k=0 base; for base in $(nb_list | xargs -n1 basename 2>/dev/null | sed -E 's/-[0-9]{8}-[0-9]{4}\.tgz$//' | sort -u); do
+           while read -r f; do rm -f "$f"; k=$((k+1)); done < <(ls -1t "$NB_DIR/$base"-*.tgz 2>/dev/null | tail -n +4)
+         done; green "✔ Удалено: $k"; pause ;;
+      0|q|"") return ;;
+    esac
+  done
+}
+
+node_backup_run() {
+  PT_LOCAL=1 pick_targets "БЭКАП КАКОЙ НОДЫ" || { echo "  Отменено."; return $RP_CANCEL; }
+  local t bad=0; for t in "${TARGETS[@]}"; do node_backup_one "$t" || bad=1; done
+  return $bad
+}
+
+node_restore_run() {
+  local files f n=0 i c host sport t
+  files=$(nb_list); [[ -n "$files" ]] || { fail "Бэкапов нет"; todo "сначала: Сделать бэкап"; return 1; }
+  section "КАКОЙ БЭКАП"
+  while read -r f; do n=$((n+1)); item $n "$(basename "$f")" "$(du -h "$f" | cut -f1)"; done <<< "$files"
+  ask "Номер [1]"; read -r i; i="${i:-1}"
+  [[ "$i" =~ ^[0-9]+$ ]] && (( i >= 1 && i <= n )) || { echo "  Отменено."; return $RP_CANCEL; }
+  f=$(sed -n "${i}p" <<< "$files")
+  ask "Куда: user@IP или домен нового сервера (Enter — этот сервер)"; read -r host
+  if [[ -z "$host" ]]; then t=local
+  else [[ "$host" == *@* ]] || host="root@$host"; ask "SSH-порт [22]"; read -r sport; sport="${sport:-22}"; t="restore|$host|$sport"; fi
+  steps 1; step "Восстанавливаю $(basename "$f") на $(target_name "$t")"
+  node_restore_to "$f" "$t" || { steps_done; return 1; }
+  steps_done "Нода восстановлена"
+  [[ -n "$NR_WARP" ]] && { NODE_WARP=1 node_warp_up "$t"; }
+  echo "  Если нода переехала на новый IP — поменяй адрес в панели или A-запись домена (Ноды → Перенос ноды сделает это сам)."
+}
+
+# ---------- перенос ноды на другой сервер ----------
+node_move() {
+  need_panel || return 1; api_ready || return $?
+  local nl n i pick u nm addr nport old="" oh newh sport newt newip a key pip isdom cc
+  api GET /api/nodes || { fail "Не получил список нод"; cause "$(api_msg)"; return 1; }
+  nl=$(jget '"\n".join(n["uuid"]+"\t"+n["name"]+"\t"+n["address"]+"\t"+str(n.get("port") or 2222) for n in j["response"])' <<< "$API_OUT")
+  [[ -n "$nl" ]] || { yel "В панели нет нод."; return 0; }
+  echo "Перенесу ноду на новый сервер: те же настройки, selfsteal и сертификаты, адрес в панели поменяю сам."
+  section "КАКУЮ НОДУ ПЕРЕНЕСТИ"
+  n=0; while IFS=$'\t' read -r _ nm addr _; do n=$((n+1)); item $n "$nm" "$addr"; done <<< "$nl"
+  ask; read -r pick; [[ "$pick" =~ ^[0-9]+$ ]] && (( pick >= 1 && pick <= n )) || { echo "  Отменено."; return $RP_CANCEL; }
+  IFS=$'\t' read -r u nm addr nport <<< "$(sed -n "${pick}p" <<< "$nl")"
+  # старый сервер: ищем в списке нод по адресу
+  local oip; oip=$(ip_of "$addr")
+  if [[ -s "$NODES_FILE" ]]; then
+    local lnm lh lp; while read -r lnm lh lp; do
+      local x="${lh#*@}"; [[ "$x" == "$addr" || "$(ip_of "$x")" == "$oip" ]] && { old="$lnm|$lh|$lp"; break; }
+    done < "$NODES_FILE"
+  fi
+  if [[ -z "$old" ]]; then
+    ask "SSH старого сервера (user@IP; Enter — старый недоступен, поставлю ноду заново)"; read -r oh
+    if [[ -n "$oh" ]]; then [[ "$oh" == *@* ]] || oh="root@$oh"; ask "SSH-порт старого [22]"; read -r a; old="old|$oh|${a:-22}"; fi
+  fi
+  ask "Новый сервер (user@IP или домен)"; read -r newh; [[ -n "$newh" ]] || { echo "  Отменено."; return $RP_CANCEL; }
+  [[ "$newh" == *@* ]] || newh="root@$newh"
+  ask "SSH-порт нового [22]"; read -r sport; sport="${sport:-22}"
+  newt="${nm// /_}|$newh|$sport"; newip=$(ip_of "${newh#*@}")
+  [[ -n "$newip" ]] || { fail "Не узнал IP нового сервера"; return 1; }
+  isdom=0; [[ "$addr" =~ ^[0-9.]+$ ]] || isdom=1
+  echo; echo "  «$nm»: ${old:+$(cut -d'|' -f2 <<< "$old") → }${newh#*@} ($newip)"
+  (( isdom )) && echo "  Адрес ноды — домен $addr: после переноса поменяй его A-запись на $newip."
+  ask "Переносим? [y/N]"; read -r a; [[ "$a" =~ ^[YyДд]$ ]] || { echo "  Отменено."; return $RP_CANCEL; }
+
+  steps 4
+  if [[ -n "$old" ]]; then
+    step "Бэкап со старого сервера"
+    node_backup_one "$old" || { yel "⚠ Старый сервер не отдал бэкап — поставлю ноду заново"; old=""; }
+  fi
+  step "Нода на новом сервере"
+  if [[ -n "$old" ]]; then node_restore_to "$NB_FILE" "$newt" || { steps_done; return 1; }
+  else
+    api GET /api/keygen; key=$(jget 'j["response"].get("secretKey") or j["response"].get("pubKey")' <<< "$API_OUT")
+    [[ -n "$key" ]] || { fail "Панель не отдала SECRET_KEY"; steps_done; return 1; }
+    pip=$(curl -4 -s --max-time 5 https://ifconfig.me)
+    run_on "$newt" "$(node_script "$nport" "$key" "$pip")" >/tmp/rp-move.log 2>&1 </dev/null || { fail "Нода не установилась"; why_first "$(tail -c 6000 /tmp/rp-move.log)" ssh docker; steps_done; return 1; }
+    green "✔ Нода установлена заново (порт $nport)"
+  fi
+  step "Адрес в панели"
+  if (( isdom )); then info "Адрес — домен $addr, в панели не меняю. Поменяй A-запись: $addr → $newip"
+  else api PATCH /api/nodes "{\"uuid\":\"$u\",\"address\":\"$newip\"}" && green "✔ В панели: $addr → $newip" || yel "⚠ Адрес не поменялся: $(api_msg)"
+    # хосты с адресом старого IP
+    if api GET /api/hosts; then
+      local hs; hs=$(O="$addr" python3 -c 'import json,sys,os; print("\n".join(h["uuid"] for h in json.load(sys.stdin)["response"] if h.get("address")==os.environ["O"]))' <<< "$API_OUT" 2>/dev/null)
+      local h; for h in $hs; do api PATCH /api/hosts "{\"uuid\":\"$h\",\"address\":\"$newip\"}" >/dev/null && green "✔ Хост $h: адрес $newip"; done
+    fi
+  fi
+  cc=$(ip_country "$newip"); [[ -n "$cc" ]] && api PATCH /api/nodes "{\"uuid\":\"$u\",\"countryCode\":\"$cc\"}" >/dev/null
+  step "Жду подключения"
+  local st=""; for i in $(seq 1 20); do api GET "/api/nodes/$u" && st=$(jget 'j["response"]["isConnected"]' <<< "$API_OUT"); [[ "$st" == true ]] && break; sleep 3; done
+  local hint=""; (( isdom )) && hint=" — проверь A-запись $addr"
+  [[ "$st" == true ]] && green "✔ Нода онлайн на новом сервере" || yel "⚠ Пока не подключилась$hint"
+  # список нод
+  if [[ -s "$NODES_FILE" && -n "$old" ]]; then grep -v "^$(cut -d'|' -f1 <<< "$old") " "$NODES_FILE" > "$NODES_FILE.tmp"; mv "$NODES_FILE.tmp" "$NODES_FILE"; fi
+  node_list_add "${nm// /_}" "$newh" "$sport" >/dev/null 2>&1
+  steps_done "Нода перенесена"
+  [[ -n "${NR_WARP:-}" ]] && NODE_WARP=1 node_warp_up "$newt"
+  if [[ -n "$old" ]]; then
+    ask "Остановить ноду и selfsteal на старом сервере? Файлы останутся [y/N]"; read -r a
+    if [[ "$a" =~ ^[YyДд]$ ]]; then
+      run_on "$old" 'for x in /opt/remnanode /opt/remnawave-node /opt/selfsteal; do [ -f $x/docker-compose.yml ] && (cd $x && docker compose down >/dev/null 2>&1); done; echo RP:STOPPED' 2>/dev/null </dev/null | grep -q RP:STOPPED \
+        && green "✔ На старом сервере остановлено" || yel "⚠ Старый сервер не ответил"
+    fi
+  fi
 }
 # ---------- проверка IP ----------
 ch_api() { curl -fsS --max-time 15 -H 'Accept: application/json' "https://check-host.net/$1" 2>/dev/null; }
@@ -6989,6 +7501,12 @@ theme_swatch() { # цветные блоки темы
 
 # ---------- версия ----------
 RP_CHANGELOG=(
+  "2.18|new|Добавить ноду в панель с сайтом-заглушкой: сам создаёт профиль VLESS Reality на 443 (target — сайт, SNI — домен ноды), добавляет его в сквады, создаёт хост для клиентов и открывает 443 — настраивать в панели ничего не нужно"
+  "2.18|new|Диагностика ноды: Xray и порты, сайт-заглушка и сертификат, firewall, время, диск, память, WARP, что видит панель и проверка «снаружи» — с подсказкой, что поправить"
+  "2.18|new|Доступна ли нода из РФ: TCP-проверка IP и домена из городов России и для сравнения из Европы, с выводом — заблокирован IP или закрыт порт"
+  "2.18|new|Страна ноды по IP: флаг при добавлении ноды и «Страны нод» — проставить флаги всем нодам"
+  "2.18|new|Бэкап нод: compose и .env ноды, selfsteal с сайтом и сертификатом, Let's Encrypt, правила firewall, WARP — и восстановление на этот или новый сервер"
+  "2.18|new|Перенос ноды на другой сервер: бэкап со старого, восстановление на новом, адрес ноды и хостов в панели меняется сам, старый можно остановить"
   "2.17|new|Selfsteal: проверка «сайт открывается снаружи» — как браузер: DNS, порт 443, сертификат и та же страница; при ошибке — что именно поправить. Запускается и сама после установки selfsteal"
   "2.17|new|Selfsteal: «Посмотреть сайт» — отдельный порт только для твоего IP, закрывается сам через заданное время"
   "2.16|new|Порт 80 занят — показываю, кем, и предлагаю остановить его (docker-контейнер или службу) прямо из установки"
@@ -7818,6 +8336,11 @@ item_info() {
     57) echo "Добавить ноду в панель|ставлю по SSH и сразу добавляю в панель" ;;
     58) echo "Переустановить панель + ноду|обе на этом сервере, данные сохранятся" ;;
     59) echo "Переустановить страницу подписки|свежий образ и конфиг" ;;
+    60) echo "Диагностика ноды|всё сразу: Xray, сайт, firewall, время" ;;
+    61) echo "Доступна ли нода из РФ|любая нода · IP и домен · вывод" ;;
+    62) echo "Бэкап нод|нода и selfsteal · восстановление" ;;
+    63) echo "Перенос ноды на другой сервер|настройки, сайт, адрес в панели" ;;
+    64) echo "Страны нод|флаги в панели по IP" ;;
     53) echo "Удалить ноду|контейнер, образ и каталог ноды" ;;
     52) echo "Hysteria2 на ноде|Let's Encrypt · NET_ADMIN · UDP-порт" ;;
     50) echo "IPv6|$( [[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null)" == 1 ]] && echo выключен || echo включён)" ;;
@@ -7830,7 +8353,7 @@ MENU_SECTIONS=(
   "Домены|смена, домен ноды, откат|1 37 2 3 4"
   "Панель|обновления, база, логи|@УПРАВЛЕНИЕ 5 6 7 8 9 @БАЗА 11 32 12 @ПЕРЕНОС_И_СЕРВЕРЫ 23 44"
   "Защита|вход, пароль, firewall|@ПАНЕЛЬ 45 46 38 10 @СЕРВЕР 17 18"
-  "Ноды|профили Xray, Hysteria2|@СОСТОЯНИЕ 14 24 @ПРОТОКОЛЫ 51 52 47 25 @БЛОКИРОВКИ 48 49 @ИНСТРУМЕНТЫ 15 16"
+  "Ноды|профили Xray, Hysteria2|@СОСТОЯНИЕ 14 60 24 61 @ПРОТОКОЛЫ 51 52 47 25 @БЛОКИРОВКИ 48 49 @ОБСЛУЖИВАНИЕ 62 63 64 @ИНСТРУМЕНТЫ 15 16"
   "Сервер|IPv6, BBR, swap|50 19 20 21 22"
   "Прочее|оформление, язык|@НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 35"
 )
@@ -7851,10 +8374,10 @@ print_item() { # номер_на_экране внутренний_номер
 run_item() { # внутренний номер пункта → действие
   local ch="$1"
   case "$ch" in
-    1|2|3|4|5|7|9|10|11|12|23|37|38|43|57|58|59) need_panel || { pause; return 1; } ;;
+    1|2|3|4|5|7|9|10|11|12|23|37|38|43|57|58|59|63|64) need_panel || { pause; return 1; } ;;
   esac
   case "$ch" in
-    1|2|3|4|5|7|11|12|14|23|24|28|29|36|37|38|41|43|55|56|57|58|59) screen "$(case $ch in
+    1|2|3|4|5|7|11|12|14|23|24|28|29|36|37|38|41|43|55|56|57|58|59|60|61|63|64) screen "$(case $ch in
         1) echo "Смена доменов";; 2) echo "Удаление доменов";; 3) echo "Предпросмотр смены доменов";; 4) echo "Откат смены домена";;
         5) echo "Настройки и контейнеры";; 7) echo "Пересоздание контейнеров";;
         11) echo "Бэкап базы";; 12) echo "Восстановление базы";; 14) echo "Статус всех нод";;
@@ -7863,6 +8386,7 @@ run_item() { # внутренний номер пункта → действие
         41) echo "Панель и нода на одном сервере";; 43) echo "Переустановка панели";;
         55) echo "Панель и страница подписки";; 56) echo "Установка ноды";; 57) echo "Добавление ноды в панель";;
         58) echo "Переустановка панели и ноды";; 59) echo "Переустановка страницы подписки";;
+        60) echo "Диагностика ноды";; 61) echo "Доступна ли нода из РФ";; 63) echo "Перенос ноды";; 64) echo "Страны нод";;
       esac)"; echo ;;
   esac
   case "$ch" in
@@ -7920,6 +8444,11 @@ run_item() { # внутренний номер пункта → действие
     57) run_action "Добавление ноды в панель" node_add_remote; pause ;;
     58) run_action "Переустановка панели и ноды" panel_node_reinstall; pause ;;
     59) run_action "Переустановка страницы подписки" subpage_install; pause ;;
+    60) run_action "Диагностика ноды" node_diag; pause ;;
+    61) run_action "Доступность из РФ" ru_check; pause ;;
+    62) node_backup_menu ;;
+    63) run_action "Перенос ноды" node_move; pause ;;
+    64) run_action "Страны нод" node_flags; pause ;;
     53) screen "Удаление ноды"; echo; run_action "Удаление ноды" node_uninstall; pause ;;
     52) screen "Hysteria2 на ноде"; echo; run_action "Hysteria2 на ноде" hy2_menu; pause ;;
     28) install_cmd; pause ;;
@@ -10509,7 +11038,7 @@ IPv6, BBR, swap	IPv6, BBR, swap
 О ПРОГРАММЕ	ABOUT
 УДАЛЕНИЕ	REMOVAL
 @УПРАВЛЕНИЕ 5 6 7 8 9 @БАЗА 11 32 12 @ПЕРЕНОС_И_СЕРВЕРЫ 23 44	-
-@СОСТОЯНИЕ 14 24 @ПРОТОКОЛЫ 51 52 47 25 @БЛОКИРОВКИ 48 49 @ИНСТРУМЕНТЫ 15 16	-
+@СОСТОЯНИЕ 14 60 24 61 @ПРОТОКОЛЫ 51 52 47 25 @БЛОКИРОВКИ 48 49 @ОБСЛУЖИВАНИЕ 62 63 64 @ИНСТРУМЕНТЫ 15 16	-
 @НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 39 35	-
 Меню по папкам: на главном экране 7 папок со значками и числом пунктов, внутри — пункты по группам (например, в «Нодах»: состояние, протоколы, блокировки, инструменты). «0» возвращает к папкам	Folder menu: the main screen shows 7 folders with icons and item counts, inside — items in groups (e.g. in "Nodes": status, protocols, blocking, tools). "0" returns to the folders
 Папки — вид меню по умолчанию. Полный список одним экраном остался: Прочее → Оформление → Вид меню. Поиск по слову работает в любом виде	Folders are the default menu view. The full one-screen list is still there: Other → Appearance → Menu view. Word search works in any view
@@ -10839,4 +11368,143 @@ ufw allow 443/tcp; проверь firewall в панели хостера	ufw al
 Проверить ещё раз, когда поправишь: Ноды → Selfsteal для Reality → Проверить снаружи	Check again once fixed: Nodes → Selfsteal for Reality → Check from outside
 Selfsteal: проверка «сайт открывается снаружи» — как браузер: DNS, порт 443, сертификат и та же страница; при ошибке — что именно поправить. Запускается и сама после установки selfsteal	Selfsteal: "site opens from outside" check — like a browser: DNS, port 443, certificate and the same page; on error — what exactly to fix. Also runs by itself after selfsteal install
 Selfsteal: «Посмотреть сайт» — отдельный порт только для твоего IP, закрывается сам через заданное время	Selfsteal: "View site" — a separate port only for your IP, closes by itself after the set time
+(для сравнения)	(for comparison)
+(код из 2 букв)	(2-letter code)
+Страна ноды	Node country
+, в панели не меняю. Поменяй A-запись:	, not changing it in the panel. Update the A record:
+не определил (	not detected (
+: адрес	: address
+: бэкап не получился	: backup failed
+: не скачал бэкап	: could not download the backup
+: после переноса поменяй его A-запись на	: after the move, point its A record to
+SSH старого сервера (user@IP; Enter — старый недоступен, поставлю ноду заново)	Old server SSH (user@IP; Enter — old server is down, install the node from scratch)
+SSH-порт нового [22]	New server SSH port [22]
+SSH-порт старого [22]	Old server SSH port [22]
+Xray не слушает ни одного порта	Xray is not listening on any port
+Xray стартует, когда панель пришлёт конфиг: нода должна быть онлайн и с профилем	Xray starts when the panel sends a config: the node must be online and have a profile
+check-host.net недоступен	check-host.net is unavailable
+firewall выключен — порты открыты	firewall is off — ports are open
+· онлайн:	· online:
+» не подключена	» is not connected
+» онлайн	» is online
+Адрес в панели	Address in the panel
+Адрес ноды — домен	The node address is a domain
+БЭКАП КАКОЙ НОДЫ	BACK UP WHICH NODE
+Блокировка у части провайдеров или сеть нестабильна — проверь ещё раз через несколько минут.	Blocked by some providers or the network is unstable — check again in a few minutes.
+Бэкап нод	Node backup
+Бэкап со старого сервера	Backup from the old server
+Бэкапов нет	No backups
+В бэкап входит: docker-compose и .env ноды (SECRET_KEY, порт), selfsteal с сайтом и сертификатом,	The backup includes: the node docker-compose and .env (SECRET_KEY, port), selfsteal with its site and certificate,
+В панели нет нод.	There are no nodes in the panel.
+Восстановить на сервер	Restore to a server
+Восстановление ноды	Node restore
+Выбрать существующий профиль	Pick an existing profile
+Диагностика ноды	Node diagnostics
+Домен ноды для сайта-заглушки (A-запись на	Node domain for the placeholder site (A record to
+Доступна ли нода из РФ	Is the node reachable from Russia
+Доступность из РФ	Reachability from Russia
+Если нода переехала на новый IP — поменяй адрес в панели или A-запись домена (Ноды → Перенос ноды сделает это сам).	If the node moved to a new IP — change the address in the panel or the domain A record (Nodes → Move node does it for you).
+Жду подключения	Waiting for the connection
+Из России не подключается, из Европы — да	Does not connect from Russia, but does from Europe
+Итог: всё в порядке	Result: all good
+Итог: проблем —	Result: problems —
+Итог: работает, предупреждений —	Result: working, warnings —
+КАКОЙ БЭКАП	WHICH BACKUP
+КАКУЮ НОДУ ПЕРЕНЕСТИ	WHICH NODE TO MOVE
+Куда: user@IP или домен нового сервера (Enter — этот сервер)	Where to: user@IP or domain of the new server (Enter — this server)
+Не подключается ни из России, ни из Европы	Does not connect from Russia or from Europe
+Не подключился	Could not connect
+Не получилось создать ключ Reality	Could not create a Reality key
+Не собрал профиль	Could not build the profile
+Не узнал IP нового сервера	Could not resolve the new server IP
+Не узнал IP ноды	Could not get the node IP
+Новый Reality под сайт-заглушку	New Reality for the placeholder site
+Новый сервер (user@IP или домен)	New server (user@IP or domain)
+Нода восстановлена	Node restored
+Нода на новом сервере	Node on the new server
+Нода не запустилась на новом сервере	The node did not start on the new server
+Нода перенесена	Node moved
+Ноды → Диагностика ноды	Nodes → Node diagnostics
+Определить заново страну всех нод, а не только без флага? [y/N]	Detect the country again for all nodes, not only those without a flag? [y/N]
+Остановить ноду и selfsteal на старом сервере? Файлы останутся [y/N]	Stop the node and selfsteal on the old server? Files are kept [y/N]
+ПРОФИЛЬ ДЛЯ НОДЫ	PROFILE FOR THE NODE
+Перенесу ноду на новый сервер: те же настройки, selfsteal и сертификаты, адрес в панели поменяю сам.	I will move the node to a new server: same settings, selfsteal and certificates, and update the address in the panel.
+Перенос ноды	Node move
+Перенос ноды на другой сервер	Move node to another server
+Проверю, открывается ли нода из России: TCP-подключение к порту с узлов check-host.net	I will check whether the node is reachable from Russia: a TCP connection to the port from check-host.net nodes
+СТРАНЫ НОД	NODE COUNTRIES
+Сервер → Время (включит синхронизацию)	Server → Time (turns on sync)
+Сервер → Очистка	Server → Cleanup
+Страны нод	Node countries
+У check-host.net сейчас нет узлов в России	check-host.net has no nodes in Russia right now
+Удалить старые	Delete old ones
+Это проверка TCP: блокировку по протоколу (DPI) она не видит — окончательно проверь клиентом из РФ.	This is a TCP check: it does not see protocol-level (DPI) blocking — confirm with a client in Russia.
+в нескольких городах РФ и для сравнения — из Европы.	in several Russian cities and, for comparison, from Europe.
+в панели нет ноды с адресом	no node in the panel with address
+время не синхронизировано (Reality чувствителен к часам)	time is not synced (Reality is sensitive to the clock)
+время синхронизировано	time is synced
+всё сразу: Xray, сайт, firewall, время	everything at once: Xray, site, firewall, time
+диск занят на	disk used:
+жду результаты (до 30 сек)…	waiting for results (up to 30 s)…
+закрыт или Xray на нём не слушает	is closed or Xray is not listening on it
+контейнера remnanode нет	no remnanode container
+логи: docker logs --tail 50 remnanode · переустановить: Установка → Переустановить ноду	logs: docker logs --tail 50 remnanode · reinstall: Install → Reinstall node
+любая нода · IP и домен · вывод	any node · IP and domain · verdict
+на этот или новый сервер по SSH	to this or a new server over SSH
+настройки, сайт, адрес в панели	settings, site, address in the panel
+нет каталога ноды в бэкапе	no node folder in the backup
+нода и selfsteal · восстановление	node and selfsteal · restore
+одной ноды или всех	one node or all
+оставить по 3 последних на ноду	keep the last 3 per node
+открывается (	opens (
+открылось,	opened,
+открыт в firewall ноды	opened in the node firewall
+панель не достучится до ноды — перезапусти: cd /opt/remnanode && docker compose up -d	the panel cannot reach the node — restart it: cd /opt/remnanode && docker compose up -d
+бэкапов пока нет	no backups yet
+порт 443, ключи, сквады и хост — сам (рекомендуется)	port 443, keys, squads and host — automatically (recommended)
+поставь ноду: Установка → Нода на этом сервере	install a node: Install → Node on this server
+похоже, IP ноды заблокирован в РФ (ТСПУ)	looks like the node IP is blocked in Russia (TSPU)
+проверок)	checks)
+проверь, что порт ноды открыт для IP панели, и логи ноды	check that the node port is open for the panel IP, and the node logs
+работает, перезапусков:	running, restarts:
+сайт-заглушка не отвечает на 127.0.0.1:	the placeholder site does not respond on 127.0.0.1:
+свободно памяти:	free memory:
+сертификат выпускается через порт 80: проверь A-запись и порт 80, затем Selfsteal → Установить	the certificate is issued via port 80: check the A record and port 80, then Selfsteal → Install
+сертификат сайта временный (самоподписанный)	the site certificate is temporary (self-signed)
+сертификат сайта ещё	site certificate valid for
+сертификат сайта истекает через	site certificate expires in
+сертификаты Let's Encrypt (Hysteria2), правила firewall и отметка про WARP. Хранится здесь:	Let's Encrypt certificates (Hysteria2), firewall rules and a WARP flag. Stored here:
+смени IP у хостера или перенеси ноду: Ноды → Перенос ноды на другой сервер	change the IP at your hoster or move the node: Nodes → Move node to another server
+сначала: Сделать бэкап	first: Make a backup
+флаги в панели по IP	flags in the panel by IP
+— проверь A-запись	— check the A record
+→ сайт 127.0.0.1:	→ site 127.0.0.1:
+⚠ Адрес не поменялся:	⚠ The address was not changed:
+⚠ Из России — частично:	⚠ From Russia — partially:
+⚠ Пока не подключилась	⚠ Not connected yet
+⚠ Сайт-заглушка или профиль не получились — выбери профиль для ноды сам	⚠ The placeholder site or profile failed — pick a profile for the node yourself
+⚠ Старый сервер не ответил	⚠ The old server did not respond
+⚠ Старый сервер не отдал бэкап — поставлю ноду заново	⚠ The old server did not return a backup — installing the node from scratch
+✔ Inbound добавлен в сквады (	✔ Inbound added to squads (
+✔ Selfsteal восстановлен вместе с сайтом и сертификатом	✔ Selfsteal restored with its site and certificate
+✔ В панели:	✔ In the panel:
+✔ Из России порт	✔ From Russia port
+✔ Менять нечего	✔ Nothing to change
+✔ На старом сервере остановлено	✔ Stopped on the old server
+✔ Нода запущена (те же compose, SECRET_KEY и порт)	✔ Node started (same compose, SECRET_KEY and port)
+✔ Нода онлайн на новом сервере	✔ The node is online on the new server
+✔ Нода установлена заново (порт	✔ Node reinstalled from scratch (port
+✔ Удалено:	✔ Deleted:
+✔ Хост	✔ Host
+✔ Хост для клиентов:	✔ Client host:
+ОБСЛУЖИВАНИЕ	MAINTENANCE
+Сервер → Очистка диска	Server → Disk cleanup
+Reality настрою дальше: новый профиль под этот сайт	I will set up Reality next: a new profile for this site
+✖ check-host.net недоступен — проверка из РФ невозможна	✖ check-host.net is unavailable — the check from Russia is not possible
+Добавить ноду в панель с сайтом-заглушкой: сам создаёт профиль VLESS Reality на 443 (target — сайт, SNI — домен ноды), добавляет его в сквады, создаёт хост для клиентов и открывает 443 — настраивать в панели ничего не нужно	Add node to panel with a placeholder site: creates a VLESS Reality profile on 443 (target — the site, SNI — the node domain), adds it to squads, creates a client host and opens 443 — nothing to set up in the panel
+Диагностика ноды: Xray и порты, сайт-заглушка и сертификат, firewall, время, диск, память, WARP, что видит панель и проверка «снаружи» — с подсказкой, что поправить	Node diagnostics: Xray and ports, placeholder site and certificate, firewall, time, disk, memory, WARP, what the panel sees and the outside check — with hints on what to fix
+Доступна ли нода из РФ: TCP-проверка IP и домена из городов России и для сравнения из Европы, с выводом — заблокирован IP или закрыт порт	Is the node reachable from Russia: TCP check of IP and domain from Russian cities and, for comparison, Europe, with a verdict — IP blocked or port closed
+Страна ноды по IP: флаг при добавлении ноды и «Страны нод» — проставить флаги всем нодам	Node country by IP: flag when adding a node and "Node countries" — set flags for all nodes
+Бэкап нод: compose и .env ноды, selfsteal с сайтом и сертификатом, Let's Encrypt, правила firewall, WARP — и восстановление на этот или новый сервер	Node backup: node compose and .env, selfsteal with site and certificate, Let's Encrypt, firewall rules, WARP — and restore to this or a new server
+Перенос ноды на другой сервер: бэкап со старого, восстановление на новом, адрес ноды и хостов в панели меняется сам, старый можно остановить	Move node to another server: backup from the old one, restore on the new one, node and host addresses in the panel are updated, the old one can be stopped
 __RP_EN_END__
