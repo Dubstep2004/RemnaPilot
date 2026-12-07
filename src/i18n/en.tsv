@@ -2558,3 +2558,73 @@ WARP на ноде — ChatGPT, Gemini, Netflix через Cloudflare? [y/N]	WAR
 Проверка домена ноды при установке показывалась дважды	The node domain check was shown twice during install
 Сайт-заглушку уже отдаёт веб-сервер панели — оставляю	The panel web server already serves the placeholder site — keeping it
 веб-сервер панели	panel web server
+), но снаружи не открывается	), but it is not reachable from outside
+, а нода —	, but the node is
+, закроется само через	, closes by itself in
+DNS: у	DNS:
+Selfsteal: проверка снаружи	Selfsteal: outside check
+Selfsteal: просмотр сайта	Selfsteal: site preview
+Xray не поднял inbound Reality на 443: его нет в профиле ноды или нода не подключена к панели	Xray did not start a Reality inbound on 443: it is missing from the node profile or the node is not connected to the panel
+root@сервер, затем в браузере https://	root@server, then in the browser https://
+ufw allow 443/tcp; проверь firewall в панели хостера	ufw allow 443/tcp; check the firewall in your hosting panel
+», а сайт-заглушка — «	», while the placeholder site is «
+Веб-сервер не принял настройку — вернул как было	The web server rejected the setting — rolled back
+Выбери одну ноду	Pick one node
+Доступно только с	Available only from
+Закрыть просмотр	Close preview
+Закрыть раньше: Ноды → Selfsteal для Reality → Посмотреть сайт → Закрыть просмотр.	Close earlier: Nodes → Selfsteal for Reality → View site → Close preview.
+Закрыть сам через, минут [60] (0 — пока не закрою)	Close automatically after, minutes [60] (0 — until I close it)
+Захожу на https://	Opening https://
+КАКУЮ НОДУ ПРОВЕРИТЬ	WHICH NODE TO CHECK
+НА КАКОЙ НОДЕ ОТКРЫТЬ ПРОСМОТР	WHICH NODE TO OPEN THE PREVIEW ON
+На	On
+Не получилось закрыть	Could not close
+Не получилось открыть просмотр	Could not open the preview
+Открою отдельный порт, чтобы посмотреть сайт в браузере. Порт будет доступен только с твоего IP.	I will open a separate port to view the site in a browser. The port will be reachable only from your IP.
+Открыть заново (другой порт или IP)	Reopen (another port or IP)
+ПРОВЕРКА «СНАРУЖИ»	OUTSIDE CHECK
+Порт 443 на ноде никто не слушает	Nothing listens on port 443 on the node
+Порт 443 открыт, но сертификат не для	Port 443 is open, but the certificate is not for
+Порт для просмотра [8444]	Preview port [8444]
+Посмотреть сайт	View site
+Посмотреть сайт в браузере: Ноды → Selfsteal для Reality → Посмотреть сайт (порт только для тебя)	View the site in a browser: Nodes → Selfsteal for Reality → View site (port only for you)
+Проверить снаружи	Check from outside
+Проверяю с этого же сервера по внешнему IP — честнее проверить с другого сервера (через панель).	Checking from this server via its public IP — a check from another server (via the panel) is more reliable.
+Просмотр уже открыт: https://	Preview is already open: https://
+Сайт не открылся (curl	The site did not open (curl
+Сайт отдаёт веб-сервер панели — отдельный порт для него не открываю	The site is served by the panel web server — no separate port for it
+Сайт-заглушка слушает только 127.0.0.1:	The placeholder site listens only on 127.0.0.1:
+Твой IP	Your IP
+больше не открыт	is no longer open
+быстро: Ноды → Готовые профили Xray → Reality (SNI	quick: Nodes → Ready Xray profiles → Reality (SNI
+добавь A-запись	add an A record
+его закрывает firewall на ноде или у хостера	a firewall on the node or at the hoster blocks it
+на 443 не Reality с target 127.0.0.1:	port 443 is not Reality with target 127.0.0.1:
+нет A-записи	has no A record
+отдельный порт, открыт только для твоего IP	separate port, open only for your IP
+открывает сайт-заглушку	opens the placeholder site
+открывается ли https://домен, как в браузере	does https://domain open, like in a browser
+панель → Ноды: нода онлайн?	panel → Nodes: is the node online?
+посмотри через SSH-туннель: ssh -L	view it via an SSH tunnel: ssh -L
+поставить: Ноды → Selfsteal для Reality → Установить	install: Nodes → Selfsteal for Reality → Install
+проверь A-запись (за Cloudflare-прокси Reality не работает — оранжевое облако выключи)	check the A record (Reality does not work behind the Cloudflare proxy — turn off the orange cloud)
+проверь inbound Reality на 443 и что нода онлайн	check the Reality inbound on 443 and that the node is online
+проверь target в inbound Reality: 127.0.0.1:	check target in the Reality inbound: 127.0.0.1:
+профиль ноды: VLESS Reality, порт 443, target 127.0.0.1:	node profile: VLESS Reality, port 443, target 127.0.0.1:
+профиль ноды: target 127.0.0.1:	node profile: target 127.0.0.1:
+так же, как браузер: через DNS, порт 443 и проверку сертификата.	the way a browser does: via DNS, port 443 and certificate check.
+— для всех остальных порт закрыт.	— the port is closed for everyone else.
+— или в serverNames нет	— or serverNames lacks
+— снаружи его видно лишь через Reality на 443.	— from outside it is visible only through Reality on 443.
+— только для	— only for
+закроется в	closes at
+⚠ Открывается другая страница: «	⚠ A different page opens: «
+⚠ После перезагрузки ноды ограничение по IP пропадёт — закрой просмотр, когда посмотришь.	⚠ After a node reboot the IP restriction is lost — close the preview when you are done.
+✔ Всё как у браузера: https://	✔ Same as in a browser: https://
+✔ Открывается твой сайт-заглушка: «	✔ Your placeholder site opens: «
+✔ Открыто: https://	✔ Open: https://
+✔ Порт 443 отвечает, сертификат настоящий (браузер не ругается)	✔ Port 443 responds, the certificate is real (no browser warning)
+✔ Просмотр закрыт, порт	✔ Preview closed, port
+Проверить ещё раз, когда поправишь: Ноды → Selfsteal для Reality → Проверить снаружи	Check again once fixed: Nodes → Selfsteal for Reality → Check from outside
+Selfsteal: проверка «сайт открывается снаружи» — как браузер: DNS, порт 443, сертификат и та же страница; при ошибке — что именно поправить. Запускается и сама после установки selfsteal	Selfsteal: "site opens from outside" check — like a browser: DNS, port 443, certificate and the same page; on error — what exactly to fix. Also runs by itself after selfsteal install
+Selfsteal: «Посмотреть сайт» — отдельный порт только для твоего IP, закрывается сам через заданное время	Selfsteal: "View site" — a separate port only for your IP, closes by itself after the set time

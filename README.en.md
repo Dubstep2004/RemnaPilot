@@ -42,7 +42,15 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.16
+## 🆕 What's new in v2.17
+
+#### ✨ New
+
+- Selfsteal: "site opens from outside" check — like a browser: DNS, port 443, certificate and the same page; on error — what exactly to fix. Also runs by itself after selfsteal install
+- Selfsteal: "View site" — a separate port only for your IP, closes by itself after the set time
+
+<details>
+<summary><b>Previous version — v2.16</b></summary>
 
 #### ✨ New
 
@@ -52,16 +60,6 @@ rw
 
 - Node install on the panel server: the placeholder site is served by the panel web server on 127.0.0.1:8443, not a separate Caddy or Nginx on port 80
 - The node domain check was shown twice during install
-
-<details>
-<summary><b>Previous version — v2.15</b></summary>
-
-#### ✨ New
-
-- Panel + node on one server: placeholder site on the node domain via the panel web server (Nginx or Caddy) on 127.0.0.1:8443, random, Reality points to it
-- Node install: WARP with one question (yes/no) — ChatGPT, Gemini, Netflix via Cloudflare
-- Node reinstall: web server — keep, switch to Nginx or Caddy with a random placeholder site, or remove
-- Node install: Nginx or Caddy web server of your choice (selfsteal). A random placeholder site is installed — switch to another or your own: Nodes → Selfsteal for Reality → Change placeholder site
 
 </details>
 
