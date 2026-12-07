@@ -8,9 +8,9 @@ printf 'de-1 root@192.0.2.1 22\n' > /etc/rw/nodes.list
 touch "$HOME/.rw-nocmd"
 
 # полный список (по умолчанию): каждое подменю → назад; оформление; затем вид «разделы»
-seq_menu=$(printf '%s\n' 20 0  22 0  23 0  32 0  25 0  7 0  43 0 ''  44 0  33 0  34 0  46 0  47 0  48 0  49 0  40 0 \
-  6 0  28 0  29 0  30 0  37 0  39 0  45 0 \
-  50 1 3 2 5 0  51 0  52 0  56 ''  19 ''  50 6 0  3 0  12 0  0)
+seq_menu=$(printf '%s\n' 20 0  22 0  23 0  32 0  25 0  7 0  48 0 ''  49 0  33 0  34 0  51 0  52 0  53 0  54 0  45 0 \
+  6 0  28 0  29 0  30 0  37 0  39 0  50 0 \
+  55 1 3 2 5 0  56 0  57 0  61 ''  19 ''  55 6 0  3 0  12 0  0)
 for L in ru en; do
   rm -f /etc/rw/ui.conf; echo flat > /etc/rw/menu_mode
   out=$(printf '%s\n' "$seq_menu" | PATH="$T/bin:$PATH" TERM=xterm-256color RP_NO_LIVE=1 RP_LANG=$L timeout 120 script -qc "bash '$SCRIPT'" /dev/null 2>&1 | nocolor)
@@ -18,7 +18,7 @@ for L in ru en; do
   check "[$L] меню завершилось без зависания" '[ $rc -eq 0 ]'
   check "[$L] без ошибок bash" '! grep -qE "line [0-9]+:|command not found|syntax error|unbound variable|bad substitution" <<< "$out"'
   if [ $L = ru ]; then
-    out_has "[$L] полный список по умолчанию" "56  О программе и версии" "$out"
+    out_has "[$L] полный список по умолчанию" "61  О программе и версии" "$out"
     out_has "[$L] новые пункты в списке" "25  Автобэкап" "$out"
     out_has "[$L] тема применилась (Лес)" "Тема  Лес" "$out"
     out_has "[$L] номера-кружки" "⑭  Сменить домены" "$out"
@@ -38,7 +38,7 @@ for L in ru en; do
   check "[$L] папки без ошибок bash" '! grep -qE "line [0-9]+:|command not found|syntax error|unbound variable" <<< "$out"'
   if [ $L = ru ]; then
     out_has "[ru] папки по умолчанию" "ПАПКИ" "$out"
-    out_has "[ru] папка со значком и числом пунктов" "📡 Ноды         10 · профили Xray, Hysteria2" "$out"
+    out_has "[ru] папка со значком и числом пунктов" "📡 Ноды         15 · профили Xray, Hysteria2" "$out"
     out_has "[ru] внутри папки — путь" "Главное меню › Ноды" "$out"
     out_has "[ru] внутри папки — группы" "ПРОТОКОЛЫ" "$out"
     out_has "[ru] нумерация внутри папки с 1" "①  Статус всех нод" "$out"

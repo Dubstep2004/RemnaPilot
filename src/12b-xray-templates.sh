@@ -106,7 +106,7 @@ import json,sys,os
 kind=sys.argv[1]; E=os.environ
 sniff={"enabled":True,"destOverride":["http","tls","quic"]}
 def reality(net,extra):
-    s={"network":net,"security":"reality","realitySettings":{"show":False,"xver":0,"target":E["SNI"]+":443",
+    s={"network":net,"security":"reality","realitySettings":{"show":False,"xver":0,"target":E.get("TARGET") or E["SNI"]+":443",
        "serverNames":[E["SNI"]],"privateKey":E["PK"],"shortIds":["",E["SID"]]}}
     s.update(extra); return s
 certs=[{"certificateFile":E["SSL"]+"/cert.pem","keyFile":E["SSL"]+"/cert.key"}]

@@ -42,24 +42,24 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.17
+## 🆕 What's new in v2.18
+
+#### ✨ New
+
+- Add node to panel with a placeholder site: creates a VLESS Reality profile on 443 (target — the site, SNI — the node domain), adds it to squads, creates a client host and opens 443 — nothing to set up in the panel
+- Node diagnostics: Xray and ports, placeholder site and certificate, firewall, time, disk, memory, WARP, what the panel sees and the outside check — with hints on what to fix
+- Is the node reachable from Russia: TCP check of IP and domain from Russian cities and, for comparison, Europe, with a verdict — IP blocked or port closed
+- Node country by IP: flag when adding a node and "Node countries" — set flags for all nodes
+- Node backup: node compose and .env, selfsteal with site and certificate, Let's Encrypt, firewall rules, WARP — and restore to this or a new server
+- Move node to another server: backup from the old one, restore on the new one, node and host addresses in the panel are updated, the old one can be stopped
+
+<details>
+<summary><b>Previous version — v2.17</b></summary>
 
 #### ✨ New
 
 - Selfsteal: "site opens from outside" check — like a browser: DNS, port 443, certificate and the same page; on error — what exactly to fix. Also runs by itself after selfsteal install
 - Selfsteal: "View site" — a separate port only for your IP, closes by itself after the set time
-
-<details>
-<summary><b>Previous version — v2.16</b></summary>
-
-#### ✨ New
-
-- Port 80 busy — shows what holds it and offers to stop it (docker container or service) right from the install
-
-#### 🐛 Fixed
-
-- Node install on the panel server: the placeholder site is served by the panel web server on 127.0.0.1:8443, not a separate Caddy or Nginx on port 80
-- The node domain check was shown twice during install
 
 </details>
 

@@ -2298,7 +2298,7 @@ IPv6, BBR, swap	IPv6, BBR, swap
 О ПРОГРАММЕ	ABOUT
 УДАЛЕНИЕ	REMOVAL
 @УПРАВЛЕНИЕ 5 6 7 8 9 @БАЗА 11 32 12 @ПЕРЕНОС_И_СЕРВЕРЫ 23 44	-
-@СОСТОЯНИЕ 14 24 @ПРОТОКОЛЫ 51 52 47 25 @БЛОКИРОВКИ 48 49 @ИНСТРУМЕНТЫ 15 16	-
+@СОСТОЯНИЕ 14 60 24 61 @ПРОТОКОЛЫ 51 52 47 25 @БЛОКИРОВКИ 48 49 @ОБСЛУЖИВАНИЕ 62 63 64 @ИНСТРУМЕНТЫ 15 16	-
 @НАСТРОЙКИ 33 34 26 27 28 29 @О_ПРОГРАММЕ 30 40 @УДАЛЕНИЕ 39 35	-
 Меню по папкам: на главном экране 7 папок со значками и числом пунктов, внутри — пункты по группам (например, в «Нодах»: состояние, протоколы, блокировки, инструменты). «0» возвращает к папкам	Folder menu: the main screen shows 7 folders with icons and item counts, inside — items in groups (e.g. in "Nodes": status, protocols, blocking, tools). "0" returns to the folders
 Папки — вид меню по умолчанию. Полный список одним экраном остался: Прочее → Оформление → Вид меню. Поиск по слову работает в любом виде	Folders are the default menu view. The full one-screen list is still there: Other → Appearance → Menu view. Word search works in any view
@@ -2628,3 +2628,142 @@ ufw allow 443/tcp; проверь firewall в панели хостера	ufw al
 Проверить ещё раз, когда поправишь: Ноды → Selfsteal для Reality → Проверить снаружи	Check again once fixed: Nodes → Selfsteal for Reality → Check from outside
 Selfsteal: проверка «сайт открывается снаружи» — как браузер: DNS, порт 443, сертификат и та же страница; при ошибке — что именно поправить. Запускается и сама после установки selfsteal	Selfsteal: "site opens from outside" check — like a browser: DNS, port 443, certificate and the same page; on error — what exactly to fix. Also runs by itself after selfsteal install
 Selfsteal: «Посмотреть сайт» — отдельный порт только для твоего IP, закрывается сам через заданное время	Selfsteal: "View site" — a separate port only for your IP, closes by itself after the set time
+(для сравнения)	(for comparison)
+(код из 2 букв)	(2-letter code)
+Страна ноды	Node country
+, в панели не меняю. Поменяй A-запись:	, not changing it in the panel. Update the A record:
+не определил (	not detected (
+: адрес	: address
+: бэкап не получился	: backup failed
+: не скачал бэкап	: could not download the backup
+: после переноса поменяй его A-запись на	: after the move, point its A record to
+SSH старого сервера (user@IP; Enter — старый недоступен, поставлю ноду заново)	Old server SSH (user@IP; Enter — old server is down, install the node from scratch)
+SSH-порт нового [22]	New server SSH port [22]
+SSH-порт старого [22]	Old server SSH port [22]
+Xray не слушает ни одного порта	Xray is not listening on any port
+Xray стартует, когда панель пришлёт конфиг: нода должна быть онлайн и с профилем	Xray starts when the panel sends a config: the node must be online and have a profile
+check-host.net недоступен	check-host.net is unavailable
+firewall выключен — порты открыты	firewall is off — ports are open
+· онлайн:	· online:
+» не подключена	» is not connected
+» онлайн	» is online
+Адрес в панели	Address in the panel
+Адрес ноды — домен	The node address is a domain
+БЭКАП КАКОЙ НОДЫ	BACK UP WHICH NODE
+Блокировка у части провайдеров или сеть нестабильна — проверь ещё раз через несколько минут.	Blocked by some providers or the network is unstable — check again in a few minutes.
+Бэкап нод	Node backup
+Бэкап со старого сервера	Backup from the old server
+Бэкапов нет	No backups
+В бэкап входит: docker-compose и .env ноды (SECRET_KEY, порт), selfsteal с сайтом и сертификатом,	The backup includes: the node docker-compose and .env (SECRET_KEY, port), selfsteal with its site and certificate,
+В панели нет нод.	There are no nodes in the panel.
+Восстановить на сервер	Restore to a server
+Восстановление ноды	Node restore
+Выбрать существующий профиль	Pick an existing profile
+Диагностика ноды	Node diagnostics
+Домен ноды для сайта-заглушки (A-запись на	Node domain for the placeholder site (A record to
+Доступна ли нода из РФ	Is the node reachable from Russia
+Доступность из РФ	Reachability from Russia
+Если нода переехала на новый IP — поменяй адрес в панели или A-запись домена (Ноды → Перенос ноды сделает это сам).	If the node moved to a new IP — change the address in the panel or the domain A record (Nodes → Move node does it for you).
+Жду подключения	Waiting for the connection
+Из России не подключается, из Европы — да	Does not connect from Russia, but does from Europe
+Итог: всё в порядке	Result: all good
+Итог: проблем —	Result: problems —
+Итог: работает, предупреждений —	Result: working, warnings —
+КАКОЙ БЭКАП	WHICH BACKUP
+КАКУЮ НОДУ ПЕРЕНЕСТИ	WHICH NODE TO MOVE
+Куда: user@IP или домен нового сервера (Enter — этот сервер)	Where to: user@IP or domain of the new server (Enter — this server)
+Не подключается ни из России, ни из Европы	Does not connect from Russia or from Europe
+Не подключился	Could not connect
+Не получилось создать ключ Reality	Could not create a Reality key
+Не собрал профиль	Could not build the profile
+Не узнал IP нового сервера	Could not resolve the new server IP
+Не узнал IP ноды	Could not get the node IP
+Новый Reality под сайт-заглушку	New Reality for the placeholder site
+Новый сервер (user@IP или домен)	New server (user@IP or domain)
+Нода восстановлена	Node restored
+Нода на новом сервере	Node on the new server
+Нода не запустилась на новом сервере	The node did not start on the new server
+Нода перенесена	Node moved
+Ноды → Диагностика ноды	Nodes → Node diagnostics
+Определить заново страну всех нод, а не только без флага? [y/N]	Detect the country again for all nodes, not only those without a flag? [y/N]
+Остановить ноду и selfsteal на старом сервере? Файлы останутся [y/N]	Stop the node and selfsteal on the old server? Files are kept [y/N]
+ПРОФИЛЬ ДЛЯ НОДЫ	PROFILE FOR THE NODE
+Перенесу ноду на новый сервер: те же настройки, selfsteal и сертификаты, адрес в панели поменяю сам.	I will move the node to a new server: same settings, selfsteal and certificates, and update the address in the panel.
+Перенос ноды	Node move
+Перенос ноды на другой сервер	Move node to another server
+Проверю, открывается ли нода из России: TCP-подключение к порту с узлов check-host.net	I will check whether the node is reachable from Russia: a TCP connection to the port from check-host.net nodes
+СТРАНЫ НОД	NODE COUNTRIES
+Сервер → Время (включит синхронизацию)	Server → Time (turns on sync)
+Сервер → Очистка	Server → Cleanup
+Страны нод	Node countries
+У check-host.net сейчас нет узлов в России	check-host.net has no nodes in Russia right now
+Удалить старые	Delete old ones
+Это проверка TCP: блокировку по протоколу (DPI) она не видит — окончательно проверь клиентом из РФ.	This is a TCP check: it does not see protocol-level (DPI) blocking — confirm with a client in Russia.
+в нескольких городах РФ и для сравнения — из Европы.	in several Russian cities and, for comparison, from Europe.
+в панели нет ноды с адресом	no node in the panel with address
+время не синхронизировано (Reality чувствителен к часам)	time is not synced (Reality is sensitive to the clock)
+время синхронизировано	time is synced
+всё сразу: Xray, сайт, firewall, время	everything at once: Xray, site, firewall, time
+диск занят на	disk used:
+жду результаты (до 30 сек)…	waiting for results (up to 30 s)…
+закрыт или Xray на нём не слушает	is closed or Xray is not listening on it
+контейнера remnanode нет	no remnanode container
+логи: docker logs --tail 50 remnanode · переустановить: Установка → Переустановить ноду	logs: docker logs --tail 50 remnanode · reinstall: Install → Reinstall node
+любая нода · IP и домен · вывод	any node · IP and domain · verdict
+на этот или новый сервер по SSH	to this or a new server over SSH
+настройки, сайт, адрес в панели	settings, site, address in the panel
+нет каталога ноды в бэкапе	no node folder in the backup
+нода и selfsteal · восстановление	node and selfsteal · restore
+одной ноды или всех	one node or all
+оставить по 3 последних на ноду	keep the last 3 per node
+открывается (	opens (
+открылось,	opened,
+открыт в firewall ноды	opened in the node firewall
+панель не достучится до ноды — перезапусти: cd /opt/remnanode && docker compose up -d	the panel cannot reach the node — restart it: cd /opt/remnanode && docker compose up -d
+бэкапов пока нет	no backups yet
+порт 443, ключи, сквады и хост — сам (рекомендуется)	port 443, keys, squads and host — automatically (recommended)
+поставь ноду: Установка → Нода на этом сервере	install a node: Install → Node on this server
+похоже, IP ноды заблокирован в РФ (ТСПУ)	looks like the node IP is blocked in Russia (TSPU)
+проверок)	checks)
+проверь, что порт ноды открыт для IP панели, и логи ноды	check that the node port is open for the panel IP, and the node logs
+работает, перезапусков:	running, restarts:
+сайт-заглушка не отвечает на 127.0.0.1:	the placeholder site does not respond on 127.0.0.1:
+свободно памяти:	free memory:
+сертификат выпускается через порт 80: проверь A-запись и порт 80, затем Selfsteal → Установить	the certificate is issued via port 80: check the A record and port 80, then Selfsteal → Install
+сертификат сайта временный (самоподписанный)	the site certificate is temporary (self-signed)
+сертификат сайта ещё	site certificate valid for
+сертификат сайта истекает через	site certificate expires in
+сертификаты Let's Encrypt (Hysteria2), правила firewall и отметка про WARP. Хранится здесь:	Let's Encrypt certificates (Hysteria2), firewall rules and a WARP flag. Stored here:
+смени IP у хостера или перенеси ноду: Ноды → Перенос ноды на другой сервер	change the IP at your hoster or move the node: Nodes → Move node to another server
+сначала: Сделать бэкап	first: Make a backup
+флаги в панели по IP	flags in the panel by IP
+— проверь A-запись	— check the A record
+→ сайт 127.0.0.1:	→ site 127.0.0.1:
+⚠ Адрес не поменялся:	⚠ The address was not changed:
+⚠ Из России — частично:	⚠ From Russia — partially:
+⚠ Пока не подключилась	⚠ Not connected yet
+⚠ Сайт-заглушка или профиль не получились — выбери профиль для ноды сам	⚠ The placeholder site or profile failed — pick a profile for the node yourself
+⚠ Старый сервер не ответил	⚠ The old server did not respond
+⚠ Старый сервер не отдал бэкап — поставлю ноду заново	⚠ The old server did not return a backup — installing the node from scratch
+✔ Inbound добавлен в сквады (	✔ Inbound added to squads (
+✔ Selfsteal восстановлен вместе с сайтом и сертификатом	✔ Selfsteal restored with its site and certificate
+✔ В панели:	✔ In the panel:
+✔ Из России порт	✔ From Russia port
+✔ Менять нечего	✔ Nothing to change
+✔ На старом сервере остановлено	✔ Stopped on the old server
+✔ Нода запущена (те же compose, SECRET_KEY и порт)	✔ Node started (same compose, SECRET_KEY and port)
+✔ Нода онлайн на новом сервере	✔ The node is online on the new server
+✔ Нода установлена заново (порт	✔ Node reinstalled from scratch (port
+✔ Удалено:	✔ Deleted:
+✔ Хост	✔ Host
+✔ Хост для клиентов:	✔ Client host:
+ОБСЛУЖИВАНИЕ	MAINTENANCE
+Сервер → Очистка диска	Server → Disk cleanup
+Reality настрою дальше: новый профиль под этот сайт	I will set up Reality next: a new profile for this site
+✖ check-host.net недоступен — проверка из РФ невозможна	✖ check-host.net is unavailable — the check from Russia is not possible
+Добавить ноду в панель с сайтом-заглушкой: сам создаёт профиль VLESS Reality на 443 (target — сайт, SNI — домен ноды), добавляет его в сквады, создаёт хост для клиентов и открывает 443 — настраивать в панели ничего не нужно	Add node to panel with a placeholder site: creates a VLESS Reality profile on 443 (target — the site, SNI — the node domain), adds it to squads, creates a client host and opens 443 — nothing to set up in the panel
+Диагностика ноды: Xray и порты, сайт-заглушка и сертификат, firewall, время, диск, память, WARP, что видит панель и проверка «снаружи» — с подсказкой, что поправить	Node diagnostics: Xray and ports, placeholder site and certificate, firewall, time, disk, memory, WARP, what the panel sees and the outside check — with hints on what to fix
+Доступна ли нода из РФ: TCP-проверка IP и домена из городов России и для сравнения из Европы, с выводом — заблокирован IP или закрыт порт	Is the node reachable from Russia: TCP check of IP and domain from Russian cities and, for comparison, Europe, with a verdict — IP blocked or port closed
+Страна ноды по IP: флаг при добавлении ноды и «Страны нод» — проставить флаги всем нодам	Node country by IP: flag when adding a node and "Node countries" — set flags for all nodes
+Бэкап нод: compose и .env ноды, selfsteal с сайтом и сертификатом, Let's Encrypt, правила firewall, WARP — и восстановление на этот или новый сервер	Node backup: node compose and .env, selfsteal with site and certificate, Let's Encrypt, firewall rules, WARP — and restore to this or a new server
+Перенос ноды на другой сервер: бэкап со старого, восстановление на новом, адрес ноды и хостов в панели меняется сам, старый можно остановить	Move node to another server: backup from the old one, restore on the new one, node and host addresses in the panel are updated, the old one can be stopped
