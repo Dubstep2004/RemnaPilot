@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# v2.19: «живые» сайты-заглушки — несколько страниц, рабочие ссылки и кнопки
+source "$(dirname "$0")/lib.sh"
+F=$(funcs)
+run() { bash -c 'source "'"$F"'"; '"$1" 2>&1 | nocolor; }
+for k in blog portfolio photo podcast cafe flowers studio school app docs; do for lg in ru en; do
+  d="$T/$k-$lg"; run "SS_LANG=$lg ss_site $k node.example.com $d" >/dev/null
+  r=$(D="$d" LG="$lg" python3 - <<'PY'
+import re,os,glob
+d=os.environ["D"]; bad=[]; pages=glob.glob(d+"/**/index.html",recursive=True)
+if len(pages)<4: bad.append("страниц %d"%len(pages))
+for f in pages:
+    h=open(f).read()
+    if "</html>" not in h: bad.append("обрезана "+f)
+    for href in re.findall(r'href="([^"]+)"',h):
+        if href.startswith("/"):
+            if not os.path.exists(d+href+("index.html" if href.endswith("/") else "")): bad.append("битая ссылка "+href)
+        elif not href.startswith("mailto:"): bad.append("ссылка "+href)
+    if re.search(r'<form|<input|password|href="#"',h,re.I): bad.append("форма/пустая ссылка "+f)
+    if os.environ["LG"]=="en" and re.search("[А-Яа-яЁё]",h): bad.append("кириллица "+f)
+print("; ".join(sorted(set(bad))) or "OK")
+PY
+)
+  check "сайт «$k» ($lg): 4 страницы, все ссылки и кнопки ведут на страницы или почту" '[[ "$r" == OK ]]' || echo "      $r"
+done; done
+d="$T/cafe-ru"
+check "кнопки на главной: раздел и контакты" 'grep -q "class=\"btn\" href=\"/menu/\"" "$d/index.html" && grep -q "class=\"btn ghost\" href=\"/find-us/\"" "$d/index.html"'
+check "карточки на главной — ссылки" 'grep -q "<a class=\"card\" href=\"/menu/\"" "$d/index.html"'
+check "текущий раздел подсвечен" 'grep -q "class=\"on\" href=\"/hours/\"" "$d/hours/index.html"'
+check "почта на домене ноды" 'grep -q "mailto:hello@node.example.com" "$d/find-us/index.html"'
+for k in soon nginx; do run "ss_site $k n.example.com $T/$k" >/dev/null; check "«$k» — одна страница" '[[ -s "$T/$k/index.html" && $(find "$T/$k" -type f | wc -l) == 1 ]]'; done
+h=$(run 'SS_LANG=en ss_html cafe x.example.com'); check "ss_html отдаёт главную (совместимость)" 'grep -q "Freshly roasted coffee" <<< "$h"'
+s=$(run 'SS_DIR=/opt/selfsteal; ss_site_script n.example.com cafe'); check "на ноду уходит весь сайт архивом" 'grep -q "tar -xzf - -C /opt/selfsteal/html" <<< "$s" && [[ $(sed -n "s/.*printf .%s. .\([A-Za-z0-9+\/=]*\). | base64.*/\1/p" <<< "$s" | base64 -d | tar -tzf - | grep -c index.html) -ge 4 ]]'
+finish

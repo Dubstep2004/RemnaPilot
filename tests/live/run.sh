@@ -333,6 +333,9 @@ check "ACME-проверка доступна на 80" 'mkdir -p /opt/selfsteal/
 check "хук продления для nginx" '[[ -x /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh ]]'
 out=$(printf '1\n7\n2\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "IT-студия" "$out"
 check "nginx отдаёт новый сайт сразу" 'curl -sk --max-time 5 --resolve ss2.rp-live.test:9443:127.0.0.1 https://ss2.rp-live.test:9443/ | grep -q "веб- и мобильные"'
+for pth in services cases team; do
+  check "v2.19: раздел /$pth/ открывается (nginx)" 'curl -sk --max-time 5 --resolve ss2.rp-live.test:9443:127.0.0.1 https://ss2.rp-live.test:9443/$pth/ | grep -q "class=\"on\" href=\"/$pth/\""'
+done
 sec "v2.17: проверка «снаружи» и просмотр сайта только для своего IP"
 grep -q " ss2.rp-live.test" /etc/hosts || echo "127.0.0.1 ss2.rp-live.test" >> /etc/hosts
 out=$(printf '1\n' | fn 'apply_ui; ss_check_outside; echo "rc=$?"'); noerr "проверка снаружи" "$out"
@@ -366,6 +369,8 @@ check "nginx панели принял конфиг" 'docker exec remnawave-ngin
 check "каталог сайта смонтирован в nginx панели" 'docker exec remnawave-nginx test -s /opt/selfsteal/html/index.html'
 page=$(curl -sk --max-time 5 --resolve ss4.rp-live.test:8443:127.0.0.1 https://ss4.rp-live.test:8443/)
 check "сайт открывается на 127.0.0.1:8443" 'grep -qi "<html" <<< "$page" && ! grep -q "Welcome to nginx" <<< "$page"'
+sub=$(basename "$(ls -d /opt/selfsteal/html/*/ 2>/dev/null | head -1)")
+check "v2.19: у сайта есть разделы ($sub) и они открываются" '[[ -n "$sub" ]] && curl -sk --max-time 5 --resolve ss4.rp-live.test:8443:127.0.0.1 https://ss4.rp-live.test:8443/$sub/ | grep -q "class=\"on\" href=\"/$sub/\""'
 check "порт 8443 — только 127.0.0.1" 'ss -ltnH "sport = :8443" | grep -q "127.0.0.1:8443" && ! ss -ltnH "sport = :8443" | grep -qE "(0\.0\.0\.0|\*|\[::\]):8443"'
 code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve ss4.rp-live.test:443:127.0.0.1 https://ss4.rp-live.test/); check "на публичном 443 сайта нет (рукопожатие отклонено)" '[[ "$code" == 000 ]]'
 code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve panel.rp-live.test:443:127.0.0.1 https://panel.rp-live.test/); check "панель работает как раньше (HTTP $code)" '[[ "$code" =~ ^[23] ]]'

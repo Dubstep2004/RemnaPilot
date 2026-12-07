@@ -72,14 +72,12 @@ ss_custom_ask() { # путь к своему сайту → SS_CUSTOM (ката�
 }
 
 ss_site_script() { # домен, вид → записать сайт selfsteal (Caddy отдаёт файлы сразу, без перезапуска)
-  local b t
-  if [[ "$2" == custom ]]; then
-    b=$(tar -czf - -C "$SS_CUSTOM" . | base64 -w0)
-    t="printf '%s' '$b' | base64 -d | tar -xzf - -C $SS_DIR/html --no-same-owner"
-  else
-    b=$(ss_html "$2" "$1" | base64 -w0)
-    t="printf '%s' '$b' | base64 -d > $SS_DIR/html/index.html"
-  fi
+  local b t src
+  if [[ "$2" == custom ]]; then src="$SS_CUSTOM"
+  else src=$(mktemp -d); ss_site "$2" "$1" "$src"; fi
+  b=$(tar -czf - -C "$src" . | base64 -w0)
+  [[ "$2" == custom ]] || rm -rf "$src"
+  t="printf '%s' '$b' | base64 -d | tar -xzf - -C $SS_DIR/html --no-same-owner"
   cat <<EOF
 mkdir -p $SS_DIR/html && find $SS_DIR/html -mindepth 1 -delete && $t && [ -f $SS_DIR/html/index.html ] && chmod -R a+rX $SS_DIR/html && echo "RP:SITE_OK"
 EOF

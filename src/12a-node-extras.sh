@@ -906,7 +906,7 @@ panel_selfsteal_up() { # домен ноды — сайт-заглушка че�
   echo; bold "Ставлю сайт-заглушку на $dom через веб-сервер панели ($W)"
   ss_random
   mkdir -p "$SS_DIR/html" "$SS_DIR/ssl"
-  ss_html "$SS_KIND" "$dom" > "$SS_DIR/html/index.html"; chmod -R a+rX "$SS_DIR/html"
+  find "$SS_DIR/html" -mindepth 1 -delete 2>/dev/null; ss_site "$SS_KIND" "$dom" "$SS_DIR/html"; chmod -R a+rX "$SS_DIR/html"
   echo "$dom" > "$SS_DIR/domain"; echo "panel-$PROXY_KIND" > "$SS_DIR/web"
   bk=$(proxy_backup selfsteal); cp -a "$comp" "$comp.bak-selfsteal"
   if [[ "$PROXY_KIND" == nginx ]]; then
