@@ -34,7 +34,7 @@ ss_spec() {
     esac
   done
   if [[ "$SS_LANG" == ru ]]; then SN="${nr[RANDOM % ${#nr[@]}]}"; else SN="${ne[RANDOM % ${#ne[@]}]}"; fi
-  SC="${cs[RANDOM % ${#cs[@]}]}"; [[ -n "$em" ]] && SL="$em $SN"
+  SC="${cs[RANDOM % ${#cs[@]}]}"   # значок — ss_kind_emoji
   SH1="${SH1//\{N\}/$SN}"; SH2="${SH2//\{N\}/$SN}"; SFOOT="${SFOOT//\{N\}/$SN}"
   for i in 0 1 2; do
     b=""

@@ -46,6 +46,7 @@ rw
 
 #### ✨ New
 
+- Every placeholder site has a live icon next to its name: a badge in the site colour gently sways and pulses, and wiggles on hover; the browser tab shows the same badge (favicon). Unique for each kind of site
 - 25 more placeholder sites — 37 in total: cooking, book and running blogs, musician, garden, bakery, restaurant, guesthouse, barbershop, device repair, car service, law firm, real estate, tutor, yoga, fitness, dentist, vet, architects, online service, indie game, ceramics shop, newsletter, conference, charity. The list is split into 7 groups
 - Placeholder sites are now "alive": each has 4 pages (home and three sections with real URLs like /menu/); the menu, buttons and cards lead to site pages, and "Send an email" goes to the node domain mailbox
 

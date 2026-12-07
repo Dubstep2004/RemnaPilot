@@ -10,11 +10,19 @@ ss_page() { # заголовок, акцентный цвет, тело → HTML
 <!doctype html>
 <html lang="$SS_LANG"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>$1</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
 *{box-sizing:border-box}body{margin:0;font:16px/1.65 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#24292f;background:#fbfaf8}
 a{color:$2;text-decoration:none}a:hover{text-decoration:underline}header,main,footer{max-width:960px;margin:0 auto;padding:0 24px}
 header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding-top:28px;padding-bottom:28px}
-header .logo{font-size:20px;font-weight:700;color:#24292f}nav a{margin-left:22px;color:#57606a}nav a.on{color:$2;font-weight:600}
+header .logo{font-size:20px;font-weight:700;color:#24292f;display:flex;align-items:center;gap:10px}header .logo:hover{text-decoration:none}
+.ico{position:relative;display:inline-grid;place-items:center;width:36px;height:36px;border-radius:10px;background:$2;font-size:20px;line-height:1;animation:bob 3.2s ease-in-out infinite}
+.ico::after{content:"";position:absolute;inset:0;border-radius:10px;box-shadow:0 0 0 0 $2;opacity:.55;animation:ring 3.2s ease-out infinite}
+header .logo:hover .ico{animation:wiggle .6s ease-in-out}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-3px) rotate(-6deg)}50%{transform:translateY(0) rotate(0)}75%{transform:translateY(-2px) rotate(5deg)}}
+@keyframes ring{0%{box-shadow:0 0 0 0 $2;opacity:.5}70%{box-shadow:0 0 0 10px $2;opacity:0}100%{opacity:0}}
+@keyframes wiggle{0%,100%{transform:rotate(0) scale(1)}30%{transform:rotate(-14deg) scale(1.12)}60%{transform:rotate(10deg) scale(1.08)}}
+@media(prefers-reduced-motion:reduce){.ico,.ico::after{animation:none}}nav a{margin-left:22px;color:#57606a}nav a.on{color:$2;font-weight:600}
 .hero{padding:56px 0 40px}.hero h1{font-size:44px;line-height:1.15;margin:0 0 14px}.hero p{font-size:19px;color:#57606a;max-width:620px;margin:0}
 .page{padding:36px 0 8px}.page h1{font-size:34px;margin:0 0 10px}.page>p{font-size:18px;color:#57606a;max-width:680px;margin:0}
 .btn{display:inline-block;margin-top:26px;padding:12px 22px;border-radius:8px;background:$2;color:#fff}.btn:hover{text-decoration:none;opacity:.9}
@@ -33,6 +41,20 @@ footer a{color:#8c959f}
 $3
 </body></html>
 EOF
+}
+
+ss_kind_emoji() { # вид сайта → значок (логотип в шапке и иконка вкладки)
+  case "$1" in
+    blog) echo "🧭";; portfolio) echo "🎨";; photo) echo "📷";; podcast) echo "🎧";; recipes) echo "🍲";; books) echo "📚";;
+    music) echo "🎵";; garden) echo "🌱";; running) echo "🏃";; cafe) echo "☕";; bakery) echo "🥐";; restaurant) echo "🍷";;
+    hotel) echo "🏡";; flowers) echo "🌿";; barber) echo "💈";; repair) echo "🔧";; autoservice) echo "🚗";; lawyer) echo "🏛";;
+    realty) echo "🔑";; tutor) echo "📝";; yoga) echo "🧘";; fitness) echo "💪";; dental) echo "🦷";; vet) echo "🐾";;
+    studio) echo "💻";; architect) echo "📐";; school) echo "🎓";; app) echo "📱";; docs) echo "📘";; saas) echo "📊";;
+    game) echo "🎮";; shop) echo "🏺";; newsletter) echo "📧";; conference) echo "🎤";; charity) echo "🤝";; soon) echo "⏳";; *) echo "✦";;
+  esac
+}
+ss_favicon() { # значок, цвет → favicon.svg: цветной квадрат со значком, значок покачивается (где браузер умеет анимировать иконку)
+  printf '%s\n' "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"16\" fill=\"$2\"/><g><text x=\"32\" y=\"45\" font-size=\"36\" text-anchor=\"middle\" font-family=\"Apple Color Emoji,Segoe UI Emoji,Noto Color Emoji,sans-serif\">$1</text><animateTransform attributeName=\"transform\" type=\"rotate\" values=\"0 32 32;-10 32 32;0 32 32;8 32 32;0 32 32\" dur=\"3.2s\" repeatCount=\"indefinite\"/></g></svg>"
 }
 
 ss_card() { # заголовок, текст, [градиент], [подпись], [ссылка]
@@ -66,13 +88,16 @@ ss_site() { # вид, домен, каталог → страницы сайта
   SD="$2"; mkdir -p "$dir"
   case "$k" in
     soon)
+      SE=$(ss_kind_emoji soon); ss_favicon "$SE" "#111827" > "$dir/favicon.svg"
       ss_page "$SD" "#111" "<main style=\"min-height:100vh;display:grid;place-items:center;text-align:center\"><div><h1 style=\"font-weight:600\">$SD</h1><p class=\"muted\" style=\"font-size:17px\">$(L "Мы готовим что-то новое. Загляните чуть позже." "We are working on something new. Please check back soon.")</p><p><a href=\"mailto:hello@$SD\">hello@$SD</a></p></div></main>" > "$dir/index.html"
       return 0 ;;
     nginx) ss_nginx_page > "$dir/index.html"; return 0 ;;
   esac
   SFOOT=""; SBTN=""; SBTNTO=""; SL=""
   "ss_def_$k" || return 1
-  SL="${SL:-$SN}"
+  SL="${SL:-$SN}"; SE=$(ss_kind_emoji "$k")
+  SL="<span class=\"ico\">$SE</span>$SL"
+  ss_favicon "$SE" "$SC" > "$dir/favicon.svg"
   ss_page "$SN${ST:+ — $ST}" "$SC" "$(ss_header "")
 <main><section class=\"hero\"><h1>$SH1</h1><p>$SH2</p>${SBTN:+<a class=\"btn\" href=\"/$SBTNTO/\">$SBTN</a><a class=\"btn ghost\" href=\"/${SP_S[2]}/\">${SP_N[2]}</a>}</section>
 <section class=\"grid\">
@@ -200,7 +225,7 @@ $(ss_contact_block)")
 
 ss_def_podcast() {
   SN=$(L "$(ss_pick "Разговоры на кухне" "Вечерний эфир" "Длинные мысли" "Два стула")" "$(ss_pick "Kitchen Talks" "Late Signal" "Long Thoughts" "Two Chairs")")
-  SC=$(ss_pick "#be123c" "#7e22ce" "#0e7490"); ST="podcast"; SL="🎙 $SN"
+  SC=$(ss_pick "#be123c" "#7e22ce" "#0e7490"); ST="podcast"
   SP_S=(episodes guests about); SP_N=("$(L Выпуски Episodes)" "$(L Гости Guests)" "$(L "О подкасте" About)")
   SH1=$(L "Неспешные разговоры о работе, книгах и городах." "Slow conversations about work, books and cities.")
   SH2=$(L "Новый выпуск каждую неделю. Слушайте в любом подкаст-приложении." "A new episode every week. Listen in any podcast app.")
@@ -226,7 +251,7 @@ $(ss_contact_block "$(L "Хотите прийти гостем — напиши
 
 ss_def_cafe() {
   SN=$(L "$(ss_pick "Медный чайник" "Маленькая обжарка" "Утреннее зерно" "Кофе на углу" "Тёплый хлеб")" "$(ss_pick "Copper Kettle" "The Little Roastery" "Brew & Bloom" "Morning Grain" "Corner Cup")")
-  SC=$(ss_pick "#8b4513" "#9a3412" "#3f6212"); ST=""; SL="☕ $SN"
+  SC=$(ss_pick "#8b4513" "#9a3412" "#3f6212"); ST=""
   SP_S=(menu hours find-us); SP_N=("$(L Меню Menu)" "$(L "Часы работы" Hours)" "$(L "Как найти" "Find us")")
   SH1=$(L "Свежеобжаренный кофе и хлеб из печи каждое утро." "Freshly roasted coffee and bread baked every morning.")
   SH2=$(L "Небольшое кафе по соседству. Приходите на завтрак, оставайтесь на вторую чашку." "A small neighbourhood café. Come for breakfast, stay for the second cup.")
@@ -250,7 +275,7 @@ $(ss_row "$(L "Завтраки" Breakfast)" "$(L "до 12:00" "until 12:00")")<
 
 ss_def_flowers() {
   SN=$(L "$(ss_pick "Полевые цветы" "Пион и мята" "Зелёная комната" "Букет недели")" "$(ss_pick "Wild Stems" "Peony & Mint" "The Green Room" "Bloom Weekly")")
-  SC=$(ss_pick "#be185d" "#15803d" "#a16207"); ST=""; SL="🌿 $SN"
+  SC=$(ss_pick "#be185d" "#15803d" "#a16207"); ST=""
   SP_S=(bouquets events contact); SP_N=("$(L Букеты Bouquets)" "$(L Мероприятия Events)" "$(L Контакты Contact)")
   SH1=$(L "Сезонные букеты и живые растения." "Seasonal bouquets and living plants.")
   SH2=$(L "Небольшая цветочная мастерская: собираем букеты из того, что цветёт прямо сейчас." "A small flower studio: we arrange bouquets from whatever is in bloom right now.")
