@@ -6000,6 +6000,7 @@ for t in iptables ip6tables; do
   \$t -S INPUT 2>/dev/null | grep -- '--comment rp-preview' | sed 's/^-A /-D /' | while read -r r; do \$t \$r; done
 done
 cd $SS_DIR || exit 0
+pv=\$(cut -d' ' -f1 preview 2>/dev/null)
 if [ -f Caddyfile ]; then
   n=\$(awk '/^# rp-preview begin/{s=1} !s{print} /^# rp-preview end/{s=0}' Caddyfile); printf '%s\n' "\$n" > Caddyfile
   docker exec selfsteal caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1
@@ -6008,6 +6009,8 @@ if [ -f nginx.conf ]; then
   n=\$(grep -v '# rp-preview\$' nginx.conf); printf '%s\n' "\$n" > nginx.conf
   docker exec selfsteal nginx -s reload >/dev/null 2>&1
 fi
+# reload у nginx/Caddy асинхронный — ждём, пока порт просмотра закроется
+[ -n "\$pv" ] && for i in 1 2 3 4 5 6 7 8 9 10; do ss -ltnH "sport = :\$pv" 2>/dev/null | grep -q . || break; sleep 1; done
 rm -f $SS_DIR/preview
 CL
 chmod +x preview-close.sh
