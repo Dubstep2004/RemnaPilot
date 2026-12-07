@@ -3,7 +3,7 @@
 source "$(dirname "$0")/lib.sh"
 F=$(funcs)
 run() { bash -c 'source "'"$F"'"; '"$1" 2>&1 | nocolor; }
-for k in blog portfolio photo podcast cafe flowers studio school app docs; do for lg in ru en; do
+for k in blog portfolio photo podcast cafe flowers studio school app docs recipes books music garden running bakery restaurant hotel barber repair autoservice lawyer realty tutor yoga fitness dental vet architect saas game shop newsletter conference charity; do for lg in ru en; do
   d="$T/$k-$lg"; run "SS_LANG=$lg ss_site $k node.example.com $d" >/dev/null
   r=$(D="$d" LG="$lg" python3 - <<'PY'
 import re,os,glob
@@ -31,4 +31,12 @@ check "почта на домене ноды" 'grep -q "mailto:hello@node.exampl
 for k in soon nginx; do run "ss_site $k n.example.com $T/$k" >/dev/null; check "«$k» — одна страница" '[[ -s "$T/$k/index.html" && $(find "$T/$k" -type f | wc -l) == 1 ]]'; done
 h=$(run 'SS_LANG=en ss_html cafe x.example.com'); check "ss_html отдаёт главную (совместимость)" 'grep -q "Freshly roasted coffee" <<< "$h"'
 s=$(run 'SS_DIR=/opt/selfsteal; ss_site_script n.example.com cafe'); check "на ноду уходит весь сайт архивом" 'grep -q "tar -xzf - -C /opt/selfsteal/html" <<< "$s" && [[ $(sed -n "s/.*printf .%s. .\([A-Za-z0-9+\/=]*\). | base64.*/\1/p" <<< "$s" | base64 -d | tar -tzf - | grep -c index.html) -ge 4 ]]'
+o=$(printf '0\n' | run 'ss_pick_kind'); n=$(grep -cE "^ +[1-9][0-9]* " <<< "$o")
+check "в списке 37 готовых сайтов и «свой» ($n)" '[[ "$n" == 38 ]]'
+for g in "ЛИЧНЫЕ САЙТЫ" "ЕДА И ОТДЫХ" "УСЛУГИ" "ЗДОРОВЬЕ И СПОРТ" "СТУДИИ И ОБУЧЕНИЕ" "ПРОДУКТЫ" "ПРОСТЫЕ"; do out_has "группа «$g»" "$g" "$o"; done
+o=$(printf '22\n2\n' | run 'ss_pick_kind && echo "KIND=$SS_KIND"'); out_has "22 — фитнес-клуб" "KIND=fitness" "$o"
+o=$(run 'for k in recipes bakery barber yoga architect saas charity; do echo "$k=$(ss_kind_name $k)"; done'); check "у новых сайтов есть названия в списке" '! grep -q "=$" <<< "$o"'
+a=$(for i in 1 2 3 4 5 6; do run 'SS_LANG=en ss_html hotel x.example.com' | grep -o "<title>[^<]*"; done | sort -u | wc -l)
+check "у новых сайтов названия тоже случайные" '[ "$a" -ge 2 ]'
+o=$(run 'SS_LANG=en ss_site saas x.example.com '"$T"'/saas; cat '"$T"'/saas/index.html'); check "{N} заменяется названием" '! grep -q "{N}" <<< "$o" && grep -qE "<h1>(Ledgerly|Clientbase|Shiftly|Orderdesk) — " <<< "$o"'
 finish

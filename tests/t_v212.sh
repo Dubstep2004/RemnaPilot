@@ -21,12 +21,12 @@ h=$(run 'SS_LANG=ru ss_html cafe x.example.com'); check "русская верс
 h=$(run 'SS_LANG=en ss_html cafe x.example.com'); check "английская — на английском" 'grep -q "Freshly roasted coffee" <<< "$h" && python3 -c "import sys,re; sys.exit(1 if re.search(\"[А-Яа-яЁё]\", sys.stdin.read()) else 0)" <<< "$h"'
 a=$(for i in 1 2 3 4 5 6 7 8; do run 'ss_html cafe x.example.com' | grep -o "<title>[^<]*"; done | sort -u | wc -l)
 check "названия выбираются случайно (разные сайты у разных нод)" '[ "$a" -ge 2 ]'
-o=$(printf '5\n2\n' | run 'ss_pick_kind && echo "KIND=$SS_KIND LANG=$SS_LANG"'); out_has "выбор из списка: 5 — кофейня, 2 — русский" "KIND=cafe LANG=ru" "$o"
+o=$(printf '10\n2\n' | run 'ss_pick_kind && echo "KIND=$SS_KIND LANG=$SS_LANG"'); out_has "выбор из списка: 10 — кофейня, 2 — русский" "KIND=cafe LANG=ru" "$o"
 o2=$(printf '1\n\n' | run 'ss_pick_kind && echo "LANG=$SS_LANG"'); out_has "язык по умолчанию — английский" "LANG=en" "$o2"
-o2=$(printf '12\n' | run 'ss_pick_kind && echo "KIND=$SS_KIND LANG=$SS_LANG"'); out_has "nginx — без вопроса о языке" "KIND=nginx LANG=en" "$o2"
+o2=$(printf '37\n' | run 'ss_pick_kind && echo "KIND=$SS_KIND LANG=$SS_LANG"'); out_has "nginx — без вопроса о языке" "KIND=nginx LANG=en" "$o2"
 out_has "список разбит по типам" "ЛИЧНЫЕ САЙТЫ" "$o"
 o=$(printf '\n\n' | run 'ss_pick_kind && echo "KIND=$SS_KIND"')
-check "Enter — случайный настоящий сайт (не «скоро» и не nginx)" 'grep -qE "KIND=(blog|portfolio|photo|podcast|cafe|flowers|studio|school|app|docs)$" <<< "$o"'
+check "Enter — случайный настоящий сайт (не «скоро» и не nginx)" 'grep -qE "KIND=[a-z]+$" <<< "$o" && ! grep -qE "KIND=(soon|nginx|custom)$" <<< "$o"'
 o=$(printf '0\n' | run 'ss_pick_kind; echo "rc=$?"'); out_has "0 — отмена" "rc=1" "$o"
 s=$(run 'SS_DIR="'"$T"'/ss"; ss_site_script node.example.com studio')
 check "скрипт записи сайта без ошибок" 'bash -n <<< "$s"'
@@ -34,15 +34,15 @@ o=$(bash <<< "$s"); out_has "сайт записан" "RP:SITE_OK" "$o"
 check "…это IT-студия" 'grep -q "software development" "$T/ss/html/index.html"'
 # свой сайт: .html, .zip с папкой внутри, папка без index.html
 echo '<html><body>MY OWN SITE</body></html>' > "$T/my.html"
-o=$(printf '13\n%s\n' "$T/my.html" | run 'ss_pick_kind && echo "KIND=$SS_KIND" && SS_DIR="'"$T"'/ss2" && bash <<< "$(ss_site_script n.example.com custom)"')
+o=$(printf '38\n%s\n' "$T/my.html" | run 'ss_pick_kind && echo "KIND=$SS_KIND" && SS_DIR="'"$T"'/ss2" && bash <<< "$(ss_site_script n.example.com custom)"')
 out_has "свой сайт из .html" "KIND=custom" "$o"; out_has "…записан" "RP:SITE_OK" "$o"
 check "…это мой index.html" 'grep -q "MY OWN SITE" "$T/ss2/html/index.html"'
 mkdir -p "$T/zs/site/css"; echo '<html>ZIPPED</html>' > "$T/zs/site/index.html"; echo 'body{}' > "$T/zs/site/css/a.css"
 (cd "$T/zs" && python3 -c 'import zipfile,os; z=zipfile.ZipFile("s.zip","w"); [z.write(os.path.join(r,f)) for r,_,fs in os.walk("site") for f in fs]')
-o=$(printf '13\n%s\n' "$T/zs/s.zip" | run 'ss_pick_kind && SS_DIR="'"$T"'/ss3" && bash <<< "$(ss_site_script n.example.com custom)"')
+o=$(printf '38\n%s\n' "$T/zs/s.zip" | run 'ss_pick_kind && SS_DIR="'"$T"'/ss3" && bash <<< "$(ss_site_script n.example.com custom)"')
 check "свой сайт из .zip (папка внутри архива, с css)" 'grep -q ZIPPED "$T/ss3/html/index.html" && [ -f "$T/ss3/html/css/a.css" ]'
 mkdir -p "$T/noidx"; echo x > "$T/noidx/a.html"
-o=$(printf '13\n%s\n' "$T/noidx" | run 'ss_pick_kind; echo "rc=$?"'); out_has "без index.html — понятная ошибка" "В сайте нет index.html" "$o"
+o=$(printf '38\n%s\n' "$T/noidx" | run 'ss_pick_kind; echo "rc=$?"'); out_has "без index.html — понятная ошибка" "В сайте нет index.html" "$o"
 o=$(SS_DIR="$T/ss3"; run 'SS_DIR="'"$T"'/ss3"; bash <<< "$(SS_LANG=en ss_site_script n.example.com soon)"'); check "смена на шаблон убирает файлы своего сайта" '[ ! -e "$T/ss3/html/css/a.css" ] && grep -q "check back soon" "$T/ss3/html/index.html"'
 
 # установка через домен: домен панели → IP для firewall, сервер ноды доменом → он же домен ноды

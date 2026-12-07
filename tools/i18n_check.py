@@ -15,7 +15,7 @@ CYR = re.compile(r"[А-Яа-яЁё]")
 
 # Строки, которые не показываются пользователю или показываются как есть намеренно
 SKIP_FILES = {"17-version-changelog.sh",           # история изменений проверяется отдельно (changelog.py)
-              "12d-selfsteal-content.sh"}         # тексты сайтов-заглушек: язык выбирает пользователь
+              "12d-selfsteal-content.sh", "12dd-selfsteal-more.sh"}         # тексты сайтов-заглушек: язык выбирает пользователь
 SKIP_LINE = re.compile(r"^\s*#|RP_CHANGELOG|grep -[a-zA-Z]*[qoc]|=~|case .* in|\bperl -.*lc\b|sed -n 's/")
 ALLOW = {"Русский", "Language / Язык", "Язык", ".рф", "рф"}  # имя языка в переключателе показывается по-русски
 

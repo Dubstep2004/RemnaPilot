@@ -2,7 +2,13 @@
 # Выдуманные сайты без форм входа и чужих брендов, на русском или английском.
 # Название и тексты выбираются случайно из небольших наборов, чтобы у разных нод сайты не совпадали.
 # Порядок в списке — по типу сайта (SS_GROUPS).
-SS_GROUPS=("ЛИЧНЫЕ САЙТЫ|blog portfolio photo podcast" "БИЗНЕС|cafe flowers studio school" "ПРОДУКТЫ|app docs" "ПРОСТЫЕ|soon nginx")
+SS_GROUPS=("ЛИЧНЫЕ САЙТЫ|blog portfolio photo podcast recipes books music garden running"
+           "ЕДА И ОТДЫХ|cafe bakery restaurant hotel"
+           "УСЛУГИ|flowers barber repair autoservice lawyer realty tutor"
+           "ЗДОРОВЬЕ И СПОРТ|yoga fitness dental vet"
+           "СТУДИИ И ОБУЧЕНИЕ|studio architect school"
+           "ПРОДУКТЫ|app docs saas game shop newsletter conference charity"
+           "ПРОСТЫЕ|soon nginx")
 SS_LANG="${SS_LANG:-en}"
 
 ss_kind_name() {
@@ -10,6 +16,13 @@ ss_kind_name() {
     blog) echo "Блог о путешествиях";; portfolio) echo "Портфолио дизайнера";; photo) echo "Фотограф";; podcast) echo "Подкаст";;
     cafe) echo "Кофейня";; flowers) echo "Цветочная мастерская";; studio) echo "IT-студия";; school) echo "Онлайн-школа";;
     app) echo "Лендинг приложения";; docs) echo "Документация проекта";; soon) echo "«Скоро открытие»";; nginx) echo "Стандартная страница nginx";;
+    recipes) echo "Кулинарный блог";; books) echo "Книжный блог";; music) echo "Музыкант";; garden) echo "Блог о саде";; running) echo "Беговой блог";;
+    bakery) echo "Пекарня";; restaurant) echo "Ресторан";; hotel) echo "Гостевой дом";;
+    barber) echo "Барбершоп";; repair) echo "Ремонт техники";; autoservice) echo "Автосервис";; lawyer) echo "Юридическое бюро";;
+    realty) echo "Агентство недвижимости";; tutor) echo "Репетитор";;
+    yoga) echo "Студия йоги";; fitness) echo "Фитнес-клуб";; dental) echo "Стоматология";; vet) echo "Ветклиника";;
+    architect) echo "Архитектурное бюро";; saas) echo "Онлайн-сервис для бизнеса";; game) echo "Инди-игра";; shop) echo "Магазин керамики";;
+    newsletter) echo "Email-рассылка";; conference) echo "Конференция";; charity) echo "Благотворительный фонд";;
     custom) echo "Свой сайт";;
   esac
 }

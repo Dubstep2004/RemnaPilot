@@ -2768,3 +2768,33 @@ Reality настрою дальше: новый профиль под этот �
 Бэкап нод: compose и .env ноды, selfsteal с сайтом и сертификатом, Let's Encrypt, правила firewall, WARP — и восстановление на этот или новый сервер	Node backup: node compose and .env, selfsteal with site and certificate, Let's Encrypt, firewall rules, WARP — and restore to this or a new server
 Перенос ноды на другой сервер: бэкап со старого, восстановление на новом, адрес ноды и хостов в панели меняется сам, старый можно остановить	Move node to another server: backup from the old one, restore on the new one, node and host addresses in the panel are updated, the old one can be stopped
 Сайты-заглушки стали «живыми»: у каждого 4 страницы (главная и три раздела с настоящими адресами вроде /menu/), меню, кнопки и карточки ведут на страницы сайта, «Написать письмо» — на почту домена ноды	Placeholder sites are now "alive": each has 4 pages (home and three sections with real URLs like /menu/); the menu, buttons and cards lead to site pages, and "Send an email" goes to the node domain mailbox
+Кулинарный блог	Cooking blog
+Книжный блог	Book blog
+Музыкант	Musician
+Блог о саде	Gardening blog
+Беговой блог	Running blog
+Пекарня	Bakery
+Ресторан	Restaurant
+Гостевой дом	Guesthouse
+Барбершоп	Barbershop
+Ремонт техники	Device repair
+Автосервис	Car service
+Юридическое бюро	Law firm
+Агентство недвижимости	Real estate agency
+Репетитор	Tutor
+Студия йоги	Yoga studio
+Фитнес-клуб	Fitness club
+Стоматология	Dental clinic
+Ветклиника	Vet clinic
+Архитектурное бюро	Architecture studio
+Онлайн-сервис для бизнеса	Online service for business
+Инди-игра	Indie game
+Магазин керамики	Ceramics shop
+Email-рассылка	Email newsletter
+Конференция	Conference
+Благотворительный фонд	Charity
+ЕДА И ОТДЫХ	FOOD & STAYS
+УСЛУГИ	SERVICES
+ЗДОРОВЬЕ И СПОРТ	HEALTH & SPORT
+СТУДИИ И ОБУЧЕНИЕ	STUDIOS & LEARNING
+Ещё 25 сайтов-заглушек — теперь их 37: кулинарный, книжный и беговой блоги, музыкант, сад, пекарня, ресторан, гостевой дом, барбершоп, ремонт техники, автосервис, юрист, недвижимость, репетитор, йога, фитнес, стоматология, ветклиника, архитекторы, онлайн-сервис, инди-игра, магазин керамики, рассылка, конференция, фонд. Список разбит на 7 групп	25 more placeholder sites — 37 in total: cooking, book and running blogs, musician, garden, bakery, restaurant, guesthouse, barbershop, device repair, car service, law firm, real estate, tutor, yoga, fitness, dentist, vet, architects, online service, indie game, ceramics shop, newsletter, conference, charity. The list is split into 7 groups

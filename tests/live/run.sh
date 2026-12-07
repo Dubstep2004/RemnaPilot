@@ -302,14 +302,14 @@ code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve panel.rp-
 check "панель работает" panel_up
 
 sec "v2.8: selfsteal на этом сервере"
-out=$(printf '1\n1\nss.rp-live.test\n\n5\n2\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal" "$out"
+out=$(printf '1\n1\nss.rp-live.test\n\n10\n2\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal" "$out"
 printf '%s\n' "$out" | grep -E '/3|✔|✖|⚠|rc=' | sed 's/^/      │ /'
 has "Caddy работает" "Caddy работает" "$out"
 check "контейнер selfsteal запущен" '[[ "$(docker inspect -f "{{.State.Status}}" selfsteal 2>/dev/null)" == running ]]'
 check "сайт слушает только 127.0.0.1:9443" 'ss -ltnH "sport = :9443" | grep -q "127.0.0.1:9443" && ! ss -ltnH "sport = :9443" | grep -q "0.0.0.0:9443"'
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1/ -H 'Host: ss.rp-live.test'); check "порт 80 перекидывает на https (HTTP $code)" '[[ "$code" == 301 || "$code" == 308 ]]'
 check "сайт-заглушка — кофейня на русском" 'grep -q "кофе" /opt/selfsteal/html/index.html'
-out=$(printf '1\n12\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "Стандартная страница nginx" "$out"
+out=$(printf '1\n37\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "Стандартная страница nginx" "$out"
 check "selfsteal отдаёт новый сайт сразу, без перезапуска" 'docker exec selfsteal cat /srv/index.html | grep -q "Welcome to nginx"'
 out=$(printf '1\n127.0.0.1\n8445\n0\n' | fn 'apply_ui; ss_preview; echo "rc=$?"'); noerr "v2.17: просмотр на Caddy" "$out"
 has "v2.17: Caddy принял порт просмотра" "Открыто: https://ss.rp-live.test:8445" "$out"
@@ -320,7 +320,7 @@ out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "selfsteal удалё
 check "контейнер selfsteal удалён" '! docker ps -a --format "{{.Names}}" | grep -qx selfsteal'
 
 sec "v2.14: selfsteal на nginx"
-out=$(printf '1\n2\nss2.rp-live.test\n\n5\n1\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal nginx" "$out"
+out=$(printf '1\n2\nss2.rp-live.test\n\n10\n1\n0\n' | fn 'apply_ui; selfsteal_install; echo "rc=$?"'); noerr "selfsteal nginx" "$out"
 printf '%s\n' "$out" | grep -E '/3|✔|✖|⚠|rc=' | sed 's/^/      │ /'
 has "Nginx работает" "Nginx работает" "$out"
 check "контейнер selfsteal на nginx" '[[ "$(docker inspect -f "{{.Config.Image}}" selfsteal 2>/dev/null)" == nginx:* ]]'
@@ -331,7 +331,7 @@ check "сайт отдаётся по TLS (кофейня на английск�
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1/ -H 'Host: ss2.rp-live.test'); check "порт 80 перекидывает на https (HTTP $code)" '[[ "$code" == 301 ]]'
 check "ACME-проверка доступна на 80" 'mkdir -p /opt/selfsteal/acme/.well-known/acme-challenge && echo tok > /opt/selfsteal/acme/.well-known/acme-challenge/t && [[ "$(curl -s --max-time 5 http://127.0.0.1/.well-known/acme-challenge/t -H "Host: ss2.rp-live.test")" == tok ]]'
 check "хук продления для nginx" '[[ -x /etc/letsencrypt/renewal-hooks/deploy/rp-selfsteal.sh ]]'
-out=$(printf '1\n7\n2\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "IT-студия" "$out"
+out=$(printf '1\n25\n2\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "IT-студия" "$out"
 check "nginx отдаёт новый сайт сразу" 'curl -sk --max-time 5 --resolve ss2.rp-live.test:9443:127.0.0.1 https://ss2.rp-live.test:9443/ | grep -q "веб- и мобильные"'
 for pth in services cases team; do
   check "v2.19: раздел /$pth/ открывается (nginx)" 'curl -sk --max-time 5 --resolve ss2.rp-live.test:9443:127.0.0.1 https://ss2.rp-live.test:9443/$pth/ | grep -q "class=\"on\" href=\"/$pth/\""'
@@ -375,7 +375,7 @@ check "порт 8443 — только 127.0.0.1" 'ss -ltnH "sport = :8443" | gre
 code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve ss4.rp-live.test:443:127.0.0.1 https://ss4.rp-live.test/); check "на публичном 443 сайта нет (рукопожатие отклонено)" '[[ "$code" == 000 ]]'
 code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve panel.rp-live.test:443:127.0.0.1 https://panel.rp-live.test/); check "панель работает как раньше (HTTP $code)" '[[ "$code" =~ ^[23] ]]'
 out=$(fn 'apply_ui; remove_domains' <<< '0'); check "«Удалить старые домены» не предлагает домен сайта" '! grep -q "ss4.rp-live.test" <<< "$(sed -n "/СТАРЫЕ ДОМЕНЫ/,\$p" <<< "$out")"'
-out=$(printf '1\n12\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "Стандартная страница nginx" "$out"
+out=$(printf '1\n37\n' | fn 'apply_ui; selfsteal_site_change'); has "сайт сменён" "Стандартная страница nginx" "$out"
 check "nginx панели отдаёт новый сайт сразу" 'curl -sk --max-time 5 --resolve ss4.rp-live.test:8443:127.0.0.1 https://ss4.rp-live.test:8443/ | grep -q "Welcome to nginx"'
 out=$(fn 'apply_ui; selfsteal_menu' <<< '0'); has "в меню selfsteal — «веб-сервер панели»" "веб-сервер панели" "$out"
 out=$(printf '1\n' | fn 'apply_ui; selfsteal_remove'); has "убран" "убран из веб-сервера панели" "$out"
