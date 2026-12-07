@@ -42,7 +42,16 @@ rw
 ---
 
 <!-- whats-new:start -->
-## 🆕 What's new in v2.18
+## 🆕 What's new in v2.19
+
+#### ✨ New
+
+- Every placeholder site has a live icon next to its name: a badge in the site colour gently sways and pulses, and wiggles on hover; the browser tab shows the same badge (favicon). Unique for each kind of site
+- 25 more placeholder sites — 37 in total: cooking, book and running blogs, musician, garden, bakery, restaurant, guesthouse, barbershop, device repair, car service, law firm, real estate, tutor, yoga, fitness, dentist, vet, architects, online service, indie game, ceramics shop, newsletter, conference, charity. The list is split into 7 groups
+- Placeholder sites are now "alive": each has 4 pages (home and three sections with real URLs like /menu/); the menu, buttons and cards lead to site pages, and "Send an email" goes to the node domain mailbox
+
+<details>
+<summary><b>Previous version — v2.18</b></summary>
 
 #### ✨ New
 
@@ -52,14 +61,6 @@ rw
 - Node country by IP: flag when adding a node and "Node countries" — set flags for all nodes
 - Node backup: node compose and .env, selfsteal with site and certificate, Let's Encrypt, firewall rules, WARP — and restore to this or a new server
 - Move node to another server: backup from the old one, restore on the new one, node and host addresses in the panel are updated, the old one can be stopped
-
-<details>
-<summary><b>Previous version — v2.17</b></summary>
-
-#### ✨ New
-
-- Selfsteal: "site opens from outside" check — like a browser: DNS, port 443, certificate and the same page; on error — what exactly to fix. Also runs by itself after selfsteal install
-- Selfsteal: "View site" — a separate port only for your IP, closes by itself after the set time
 
 </details>
 
